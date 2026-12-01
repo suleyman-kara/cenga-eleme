@@ -303,6 +303,8 @@ async function baytOlcer(t) {
     if (u.pathname === '/saat.txt') return 'saat';
     return 'hosting';
   };
+  // Parçalar çözülmüş boyutla (dataLength) zamana yayılır; CDP'nin parça başına encodedDataLength değeri bazen
+  // birikimli geldiği için kullanılmaz. İstek bitince toplam tel boyutuna (başlıklar, sıkıştırma) göre düzeltilir.
   cdp.on('Network.requestWillBeSent', (e) => {
     if (istekler.has(e.requestId)) return;
     const s = sinif(e.request.url);
@@ -312,24 +314,19 @@ async function baytOlcer(t) {
   cdp.on('Network.dataReceived', (e) => {
     const r = istekler.get(e.requestId);
     if (!r?.sinif) return;
-    const b = e.encodedDataLength || e.dataLength || 0;
-    r.bayt += b;
-    parcalar.push([Date.now(), r.sinif, b, e.requestId, e.encodedDataLength, e.dataLength]);
+    r.bayt += e.dataLength || 0;
+    parcalar.push([Date.now(), r.sinif, e.dataLength || 0]);
   });
   cdp.on('Network.loadingFinished', (e) => {
     const r = istekler.get(e.requestId);
-    if (!r?.sinif) return;
-    const kalan = (e.encodedDataLength || 0) - r.bayt; // başlıklar vb.
-    if (kalan > 0) parcalar.push([Date.now(), r.sinif, kalan]);
-    r.bayt = Math.max(r.bayt, e.encodedDataLength || 0);
+    if (!r?.sinif || r.bitti) return;
+    r.bitti = true;
+    parcalar.push([Date.now(), r.sinif, (e.encodedDataLength || 0) - r.bayt]);
   });
   return {
     cdp,
     kisitla: (bps) => cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: bps, uploadThroughput: 60_000 }),
     /** [bas, son) aralığında gelen baytlar ve başlayan istekler: hosting / saat / firestore / auth. */
-    hata(bas, son) {
-      return parcalar.filter(([z, s, b]) => z >= bas && z < son && s === 'firestore' && b > 20000).map(([z, , b, id, enc, dec]) => `${z - bas}:${id}:${enc}/${dec}`);
-    },
     ozet(bas = 0, son = Infinity) {
       const o = { hosting: 0, hostingIstek: 0, saat: 0, saatIstek: 0, firestore: 0, firestoreIstek: 0, auth: 0, authIstek: 0 };
       for (const [z, s, b] of parcalar) if (z >= bas && z < son) o[s] += b;
@@ -1014,6 +1011,12 @@ test(
           toleransKabulGonderim: ortak.oylar.filter((o) => o.tur === 'tolerans' && o.sonuc === 'kabul').map((o) => o.gonderim - son.voteMs),
           toleransRetGonderim: ortak.oylar.filter((o) => o.tur === 'tolerans' && o.sonuc !== 'kabul').map((o) => o.gonderim - son.voteMs),
           tarayici: tarayiciOylari.map((o) => ({ ad: o.ad, key: o.key, tur: o.tur, ekranda: o.ekranda, hazir: o.hazir, gonderim: o.gonderim, sonuc: o.sonuc })),
+          tarayiciOzet: Object.fromEntries(
+            [t1, t2].map((t) => {
+              const k = tarayiciOylari.filter((o) => o.ad === t.ad);
+              return [t.ad, { eslesme: M, kabul: k.filter((o) => o.sonuc === 'kabul').length, gorselYetismedi: k.filter((o) => o.sonuc === 'gorsel-yetismedi').length, oyEkraniGorulmedi: M - k.length, hazirMs: k.map((o) => o.hazir) }];
+            }),
+          ),
         },
         okuma: {
           nodeKisiBasi: kisiBasi,
@@ -1035,7 +1038,6 @@ test(
           tarayici2Kisitli: { lobi: olc2.ozet(0, lobiBitti), turnuva: olc2.ozet(baslangic, bitis) },
         },
       };
-      if (process.env.YUK_HATA_AYIKLA) console.log('PARCALAR', JSON.stringify(olc1.hata(baslangic, bitis)));
       olcumYaz(GERCEK ? 'gercek' : 'ana', olcum);
       console.log(`\n── YÜK ÖLÇÜMÜ ──\n${JSON.stringify({ ...olcum, sure: { ...olcum.sure, fazlar: undefined } }, null, 1)}`);
 
