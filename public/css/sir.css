@@ -2022,6 +2022,17 @@ a {
   }
 }
 
+/* Dikey telefonda sonuç ekranı tek ekrana sığsın: eser karosu kalan alana göre küçülür */
+@media (orientation: portrait) {
+  .ekran.sonuc {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .ekran.sonuc .buyuk-karo {
+    min-height: 96px;
+  }
+}
+
 /* Yatay telefon: düello karoları yan yana, yıldız aradaki boşlukta */
 @media (orientation: landscape) and (max-height: 560px) {
   .ekran.sabit {

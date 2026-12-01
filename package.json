@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "deploy": "firebase deploy",
+    "vendor": "node scripts/vendor-firebase.mjs",
     "emulators": "firebase emulators:start --project demo-cenga",
     "test": "node --test tests/unit/*.test.js",
     "test:rules": "firebase emulators:exec --project demo-cenga --only firestore \"node --test --test-concurrency=1 tests/rules/*.test.js\"",

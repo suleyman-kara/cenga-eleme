@@ -9,7 +9,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { playwrightYukle, KOK, FIRESTORE, PROJE, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, bekle } from './helpers.js';
+import { playwrightYukle, KOK, FIRESTORE, PROJE, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, katilimciOnayla, sayfaUid, bekle } from './helpers.js';
 
 const pw = playwrightYukle();
 const ATLA = !pw && 'Playwright kurulu değil';
@@ -39,9 +39,12 @@ async function baglam({ genislik = 390, yukseklik = 844, fontlar = 'bos', ...sec
   if (fontlar === 'bos') {
     await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   } else if (fontlar === 'asili') {
-    // Yanıt hiç gelmez: kafe Wi-Fi'sinde takılan ya da engellenen Google Fonts.
+    // Yanıt hiç gelmez: takılan yazı tipi indirmesi (Google Fonts ya da sitenin kendi /fonts dosyaları).
     await ctx.route(/fonts\.(googleapis|gstatic)\.com/, () => {});
+    await ctx.route(/\/fonts\/.*\.woff2/, () => {});
   }
+  // WebChannel bağlantı yoklaması (internet yok): sessizce boş görsel ver.
+  await ctx.route(/www\.google\.com\/images\//, (route) => route.fulfill({ status: 204, body: '' }));
   const sayfa = await ctx.newPage();
   const hatalar = [];
   sayfa.on('pageerror', (e) => hatalar.push(`pageerror: ${e.message}`));
@@ -120,7 +123,7 @@ async function turnuvaHazirla(adet) {
       x.font = 'bold 160px sans-serif';
       x.textAlign = 'center';
       x.fillText(String(i), 450, 660);
-      out.push(hazirla(c, 0));
+      out.push(await hazirla(c, 0));
     }
     return out;
   }, adet);
@@ -157,12 +160,15 @@ async function katil(ad, secenek = {}, { initScript } = {}) {
   await t.sayfa.getByLabel('Adın').fill(ad);
   await t.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
   await t.sayfa.getByRole('heading', { name: 'Turnuva birazdan başlıyor' }).waitFor({ timeout: 15_000 });
+  // Yönetici onayı (yalnızca onaylılar oy verebilir).
+  await katilimciOnayla(await sayfaUid(t.sayfa));
+  await t.sayfa.getByText('Onaylandın').waitFor({ timeout: 15_000 });
   return t;
 }
 
 const oyButonu = (s, taraf = 'A') => s.locator(`button[aria-label="${taraf} eserine oy ver"]:not([disabled])`);
 const gorsellerHazir = (s, timeout = 10_000) =>
-  s.waitForFunction(() => document.querySelectorAll('.karo .cerceve:not(.yukleniyor):not(.hatali)').length === 2, null, { timeout });
+  s.waitForFunction(() => document.querySelectorAll('.karo .cerceve:not(.yukleniyor):not(.hatali):not(.tekrar)').length === 2, null, { timeout });
 const kapat = async (...liste) => {
   for (const b of liste) await b?.ctx.close().catch(() => {});
 };
@@ -306,6 +312,8 @@ describe('Düzen: küçük/büyük telefonlar ve yatay ekran', { skip: ATLA }, (
         await t.sayfa.getByLabel('Adın').fill(`K${ad.slice(0, 3)}`);
         await t.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
         await t.sayfa.getByRole('heading', { name: 'Turnuva birazdan başlıyor' }).waitFor({ timeout: 15_000 });
+        await katilimciOnayla(await sayfaUid(t.sayfa));
+        await t.sayfa.getByText('Onaylandın').waitFor({ timeout: 15_000 });
         olcumler.push({ ekran: 'lobi', cihaz: ad, ...(await t.sayfa.evaluate(olc)) });
         if (ad === '390x844') kontrastSorunlari.push(...(await t.sayfa.evaluate(kontrast)).map((s) => `lobi: ${s}`));
         kisiler.push({ ad, ...t });
@@ -667,6 +675,9 @@ test('çift dokunma tek oy sayılır; sayfa yenilenince oy hatırlanır; geç ka
     await gec.sayfa.goto(`${KOK}/?hizli`);
     await gec.sayfa.getByLabel('Adın').fill('Geç Kalan');
     await gec.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
+    // Geç gelen onay bekler; yönetici onaylayınca oy verebilir.
+    await gec.sayfa.getByText('Onay bekleniyor').waitFor({ timeout: 10_000 });
+    await katilimciOnayla(await sayfaUid(gec.sayfa));
     await oyButonu(gec.sayfa, 'B').waitFor({ timeout: 10_000 });
     await gorsellerHazir(gec.sayfa);
     await oyButonu(gec.sayfa, 'B').click();
@@ -876,20 +887,28 @@ test('çözülemeyen fotoğrafta (HEIC) yöneticiye Türkçe ve yol gösteren bi
 // "Döndür" her dokunuşta aynısını tekrarlıyor. Eşik makineye bağlıdır.
 test('büyük kamera fotoğrafı işlenirken arayüz 1 sn’den uzun donmaz (4x CPU yavaşlatma)', { skip: ATLA, timeout: 60_000 }, async () => {
   const y = await ekleEkraniAc();
-  const buyuk = await fotograf(y, { w: 4032, h: 3024, q: 0.95, gurultu: 60 });
+  // Fotoğraf ayrı bir sayfada üretilir: üretimin bellek/çöp toplama yükü ölçülen sayfaya karışmasın.
+  const uretici = await yonetici.ctx.newPage();
+  await uretici.goto(`${KOK}/saat.txt`);
+  const buyuk = await fotograf(uretici, { w: 4032, h: 3024, q: 0.95, gurultu: 60 });
+  await uretici.close();
   const cdp = await yonetici.ctx.newCDPSession(y);
   try {
     await y.evaluate(() => {
+      // Yalnızca dosya seçildikten (change) sonraki uzun görevler sayılır; Playwright'ın dosyayı
+      // sayfaya aktarması (test aracının kendi işi) ölçüme girmesin.
       window.__uzun = [];
+      window.__secim = Infinity;
+      document.addEventListener('change', () => (window.__secim = performance.now()), true);
       new PerformanceObserver((l) => {
-        for (const e of l.getEntries()) window.__uzun.push(Math.round(e.duration));
+        for (const e of l.getEntries()) window.__uzun.push([e.startTime, Math.round(e.duration)]);
       }).observe({ type: 'longtask' });
     });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await galeriGirdisi(y).setInputFiles({ name: 'buyuk.jpg', mimeType: 'image/jpeg', buffer: buyuk });
     await y.locator('.foto-alan .cerceve img').waitFor({ timeout: 60_000 });
     await bekle(300);
-    const uzun = await y.evaluate(() => window.__uzun);
+    const uzun = await y.evaluate(() => window.__uzun.filter(([bas]) => bas >= window.__secim).map(([, sure]) => sure));
     assert.ok(Math.max(0, ...uzun) < 1000, `uzun görevler (ms): ${uzun.join(', ')} — dosya ${(buyuk.length / 1e6).toFixed(1)} MB`);
   } finally {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});

@@ -184,9 +184,10 @@ window.addEventListener('hashchange', () => {
 const serit = h('div', { class: 'baglanti-serit', role: 'status', hidden: true }, 'Bağlantı yok. Yeniden bağlanıyor…');
 document.body.append(serit);
 let onbellekten = false;
+let nabizKayip = false;
 let seritZamani = null;
 function seritGuncelle() {
-  const kopuk = !navigator.onLine || onbellekten;
+  const kopuk = !navigator.onLine || onbellekten || nabizKayip;
   if (!kopuk) {
     clearTimeout(seritZamani);
     seritZamani = null;
@@ -200,12 +201,39 @@ function seritGuncelle() {
   if (!seritZamani && serit.hidden) {
     seritZamani = setTimeout(() => {
       seritZamani = null;
-      if (onbellekten || !navigator.onLine) serit.hidden = false;
+      if (onbellekten || nabizKayip || !navigator.onLine) serit.hidden = false;
     }, 3500);
   }
 }
 window.addEventListener('online', seritGuncelle);
 window.addEventListener('offline', seritGuncelle);
+
+// Nabız: Wi-Fi "bağlı" görünüp internet yokken Firestore bunu geç fark eder. Siteye 5 sn'de bir
+// küçük bir HEAD isteği atarız; yanıt gelmezse şerit görünür.
+async function nabiz() {
+  if (document.visibilityState !== 'visible') return;
+  const iptal = new AbortController();
+  const zaman = setTimeout(() => iptal.abort(), 3000);
+  let tamam = false;
+  try {
+    const r = await fetch(`/saat.txt?n=${Date.now()}`, { method: 'HEAD', cache: 'no-store', signal: iptal.signal });
+    tamam = r.ok;
+  } catch {
+    tamam = false;
+  } finally {
+    clearTimeout(zaman);
+  }
+  if (nabizKayip === !tamam) return;
+  nabizKayip = !tamam;
+  if (nabizKayip) {
+    clearTimeout(seritZamani);
+    seritZamani = null;
+    serit.hidden = false;
+  } else {
+    seritGuncelle();
+  }
+}
+setInterval(nabiz, 5000);
 
 // ───────── Dinleyiciler ─────────
 

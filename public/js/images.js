@@ -14,7 +14,31 @@ function boyut(kaynak) {
   return { w: kaynak.naturalWidth || kaynak.width, h: kaynak.naturalHeight || kaynak.height };
 }
 
+/** Arka plan işçisiyle çöz ve küçült (destekleyen tarayıcılarda). Olmazsa null. */
+function iscideCozumle(dosya) {
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return Promise.resolve(null);
+  return new Promise((coz) => {
+    let isci;
+    try {
+      isci = new Worker('/js/foto-isci.js');
+    } catch {
+      return coz(null);
+    }
+    const bitir = (sonuc) => {
+      clearTimeout(zaman);
+      isci.terminate();
+      coz(sonuc);
+    };
+    const zaman = setTimeout(() => bitir(null), 30_000);
+    isci.onmessage = (e) => bitir(e.data && e.data.ok ? e.data.bmp : null);
+    isci.onerror = () => bitir(null);
+    isci.postMessage({ dosya, kenar: CALISMA_KENARI });
+  });
+}
+
 async function cozumle(dosya) {
+  const isciden = await iscideCozumle(dosya);
+  if (isciden) return isciden;
   if ('createImageBitmap' in window) {
     try {
       return await createImageBitmap(dosya, { imageOrientation: 'from-image' });

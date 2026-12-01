@@ -15,6 +15,8 @@ Altyapı yalnızca **Firebase Hosting + Firestore + Authentication**. Ücretsiz 
 public/                 Hosting'e giden her şey (derleme yok)
   index.html
   css/sir.css           "Sır" tasarım sistemi
+  fonts/                Unbounded ve Manrope (SIL OFL)
+  vendor/firebase/      Firebase JS SDK (npm run vendor ile node_modules'tan kopyalanır)
   js/app.js             giriş, yönlendirme, canlı dinleyiciler
   js/participant.js     katılımcı ekranları
   js/admin.js           yönetici ekranları
@@ -33,12 +35,13 @@ tests/                  birim, kural ve uçtan uca testler
 4. **Authentication** > *Get started* > *Sign-in method* bölümünde iki yöntemi aç:
    - **Anonymous** (katılımcılar için)
    - **Email/Password** (yönetici için)
-5. **Authentication** > *Users* > *Add user* ile yönetici hesabını aç (e-posta + şifre).
+5. **Authentication** > *Users* > *Add user* ile yönetici hesabını aç (e-posta + şifre). Listede bu hesabın **User UID** değerini kopyala.
 6. **Hosting** > *Get started* ile Hosting'i bir kez etkinleştir (adımları "İleri" ile geçmen yeterli).
-7. `firestore.rules` dosyasında şu satırı kendi yönetici e-postanla değiştir:
+7. `firestore.rules` dosyasında şu satırdaki değeri kopyaladığın UID ile değiştir:
    ```
-   return 'yonetici@ornek.com';
+   return 'YONETICI-UID-BURAYA';
    ```
+   UID'yi bulamazsan önemli değil: yayınladıktan sonra `/#/yonetim` adresinden giriş yap. Uygulama "Bu hesap yönetici değil" der ve UID'ni kopyalama butonuyla gösterir; onu yazıp yeniden yayınla.
 8. `.firebaserc` dosyasında `firebase-proje-kimligin` yazan yere proje kimliğini yaz (konsolda *Project settings* > *Project ID*).
 9. Terminalde bu klasördeyken:
    ```bash
@@ -61,32 +64,36 @@ Bu komut Hosting'i, Firestore kurallarını ve indeksleri birlikte yükler. Adre
 1. Telefonda `https://<proje-kimliği>.web.app/#/yonetim` adresini aç ve yönetici hesabıyla gir.
 2. **Fotoğraf çek, eser ekle** ile eserleri tek tek çek. Her eserde boyayanın adını yaz.
 3. Paneldeki **Paylaş** ile linki WhatsApp grubuna gönder. Katılımcılar adını yazıp girer.
-   - Aynı kişi iki kez girdiyse **Katılımcılar** ekranından fazlasını çıkar.
+4. Katılanlar **onay bekler**. Panelde "N kişi onay bekliyor" şeridi çıkar: isimlere göz at ve **Hepsini onayla**.
+   - Yalnızca onayladığın kişiler oy verebilir. Böylece sahte hesaplarla çoklu oy kullanılamaz.
+   - Tanımadığın bir ismi ya da aynı kişinin ikinci kaydını **Katılımcılar** ekranından çıkar.
    - Herkes girdikten sonra **Yeni katılım** anahtarını kapatabilirsin.
-4. **Turnuvayı başlat**. Turnuva boyunca yönetici telefonunda bu ekranı açık tut ve telefonu kilitleme; turnuvayı bu telefon ilerletir.
+   - Geç gelenler turnuva sırasında da katılabilir; canlı yönetim ekranında onay şeridi görünür.
+5. **Turnuvayı başlat**. Turnuva boyunca yönetici telefonunda bu ekranı açık tut ve telefonu kilitleme; turnuvayı bu telefon ilerletir.
    - Ekran kararmasın diye uygulama Wake Lock ister.
    - Telefon kilitlenirse turnuva bekler, ekran açılınca kaldığı yerden devam eder.
-5. **Duraklat** o anki eşleşmeyi bitirir ve sonra bekler; **Devam et** ile sürer.
-6. Bitince kazanan herkesin ekranında açıklanır. Yeni bir tur oynatmak için **Yeni turnuva için sıfırla** (eserler ve katılımcılar kalır).
+6. **Duraklat** o anki eşleşmeyi bitirir ve sonra bekler; **Devam et** ile sürer. Acil durumda canlı ekranın altındaki **Turnuvayı iptal et** turnuvayı lobiye döndürür.
+7. Bitince kazanan herkesin ekranında açıklanır. Yeni bir tur oynatmak için **Yeni turnuva için sıfırla** (eserler ve katılımcılar kalır).
 
-Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser yaklaşık 7 dakika sürer.
+Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser yaklaşık 6–7 dakika sürer.
 
 ## Nasıl çalışır
 
 - **Durum** tek bir belgede tutulur: `state/current`. Herkes bu belgeyi canlı dinler.
-- **Geri sayımlar** sunucu saatine göre hesaplanır (`clocks/{uid}` ile telefon–sunucu saat farkı ölçülür).
+- **Yönetici** kurallarda kullanıcı kimliğiyle (UID) tanınır; başka hiçbir hesap durum, eser ya da isim yazamaz/okuyamaz.
+- **Geri sayımlar** sunucu saatine göre hesaplanır: telefon–sunucu saat farkı, Hosting yanıtlarındaki `Date` başlığından ölçülür (Firestore'a yazmadan).
 - **Oylar** `matches/{eşleşme}/votes/{kullanıcı}` yoluna yazılır. Belge kimliği oy verenin kimliğidir. Kurallar yalnızca oluşturmaya izin verir; bu yüzden herkes her eşleşmede bir kez oy verebilir ve oyunu değiştiremez.
-  - Kurallar ayrıca şunları denetler: oyun o anki eşleşmeye ait olmalı, oylama fazında verilmeli, süre (+1 sn tolerans) dolmamış olmalı, oy veren katılımcı olmalı ve çıkarılmamış olmalı.
-- **Oy sayımı** yalnızca yöneticiye açıktır. Sayım bitince sonuç durum belgesine yazılır.
-- **Fotoğraflar** Firestore'da JPEG olarak tutulur (telefonda ~1280 px'e küçültülür). Firebase Storage ücretli plan gerektirdiği için kullanılmaz.
+  - Kurallar ayrıca şunları denetler: oy o anki eşleşmeye ait olmalı, oylama fazında verilmeli, süre (+1 sn tolerans) dolmamış olmalı, oy veren yönetici tarafından onaylanmış bir katılımcı olmalı.
+- **Kapanış ve sayım:** kurallar, oylama süresi dolmadan oylamanın kapatılmasına izin vermez. Yönetici telefonu önce oylamayı kapatır (bundan sonra oy kabul edilmez), sonra yalnızca onaylı katılımcıların oylarını sayar. Sonuç, telefonun saatinin doğruluğuna bağlı değildir.
+- **Fotoğraflar** Firestore'da JPEG olarak tutulur (telefonda en uzun kenar 1080 px'e küçültülür, arka plan iş parçacığında). Firebase Storage ücretli plan gerektirdiği için kullanılmaz. Fotoğraflar tek tek okunabilir; toplu listeleme yalnızca yöneticiye açıktır.
 - **Boyayan adları** `artists` koleksiyonundadır ve yalnızca yönetici okuyabilir. Kazananın adı, turnuva bitince durum belgesine yazılır.
 - **Ücretsiz plan:** 30 kişi ve 30 eserlik bir turnuva birkaç bin okuma/yazma yapar. Günlük ücretsiz sınır 50.000 okuma ve 20.000 yazmadır.
 
 ## Bilinen sınırlar
 
-- Katılımcı kimliği tarayıcıya bağlıdır (anonim giriş). Biri gizli sekmeden ikinci kez katılırsa yeni bir katılımcı olur. Bu yüzden Katılımcılar ekranı aynı isimleri işaretler ve yeni katılım kapatılabilir.
-- Turnuvayı yönetici telefonu ilerletir. Ücretsiz planda sunucu tarafı zamanlayıcı (Cloud Functions) yoktur.
-- Yazı tipleri Google Fonts'tan, Firebase SDK'sı Google CDN'inden yüklenir.
+- Katılımcı kimliği tarayıcıya bağlıdır (anonim giriş). Biri gizli sekmeden ikinci kez katılırsa yeni bir katılımcı olarak **onay bekler**; onaylamadığın sürece oy veremez. Katılımcılar ekranı aynı isimleri işaretler.
+- Turnuvayı yönetici telefonu ilerletir. Ücretsiz planda sunucu tarafı zamanlayıcı (Cloud Functions) yoktur. Telefon kilitlenirse katılımcılar "Yönetici telefonu bekleniyor" mesajını görür.
+- Biri katılımcıya eserleri çekildiği sırayla eşleştirebilir (belge oluşturma zamanı). Eserler salonda zaten göründüğü için bu bir gizlilik riski sayılmadı.
 
 ## Geliştirme ve testler
 
@@ -99,3 +106,4 @@ npm run test:e2e      # uçtan uca test (emülatör + Playwright gerekir)
 
 - Emülatörde adrese `?hizli` eklersen kısa süreler kullanılır (yalnızca test için).
 - Uçtan uca testler için Playwright gerekir: `npm i -D playwright && npx playwright install chromium`.
+- Firebase paketini güncellersen `npm run vendor` ile `public/vendor/firebase/` dosyalarını yenile.

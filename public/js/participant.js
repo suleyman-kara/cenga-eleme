@@ -406,7 +406,7 @@ export function oylamaEkrani(kok, c) {
       let kayitli = null;
       try {
         const snap = await getDoc(ref);
-        if (snap.exists()) kayitli = snap.get('choice');
+        if (snap.exists() && !snap.metadata.hasPendingWrites && !snap.metadata.fromCache) kayitli = snap.get('choice');
       } catch {
         /* yok say */
       }
@@ -533,7 +533,7 @@ export function sonucEkrani(kok, c) {
   kok.append(
     h(
       'main',
-      { class: 'ekran' },
+      { class: 'ekran sonuc' },
       h(
         'div',
         { class: 'ust-satir' },

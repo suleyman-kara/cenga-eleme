@@ -40,15 +40,20 @@ export async function yoneticiHesabiAc(eposta = ADMIN_EPOSTA, sifre = ADMIN_SIFR
   if (!r.ok) throw new Error(`Yönetici hesabı açılamadı: ${await r.text()}`);
 }
 
-/** Katılımcıyı onaylar (yönetici onayının yerine geçer; REST + emülatör sahibi yetkisi). */
+/** Katılımcıyı onaylar (yönetici onayının yerine geçer). Belge henüz sunucuya ulaşmadıysa bekler. */
 export async function katilimciOnayla(uid, deger = true) {
-  const url = `${FIRESTORE}/v1/projects/${PROJE}/databases/(default)/documents/participants/${uid}?updateMask.fieldPaths=approved`;
-  const r = await fetch(url, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
-    body: JSON.stringify({ fields: { approved: { booleanValue: deger } } }),
-  });
-  if (!r.ok) throw new Error(`Onaylanamadı: ${await r.text()}`);
+  const url = `${FIRESTORE}/v1/projects/${PROJE}/databases/(default)/documents/participants/${uid}?updateMask.fieldPaths=approved&currentDocument.exists=true`;
+  const son = Date.now() + 15_000;
+  for (;;) {
+    const r = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+      body: JSON.stringify({ fields: { approved: { booleanValue: deger } } }),
+    });
+    if (r.ok) return;
+    if (Date.now() > son) throw new Error(`Onaylanamadı: ${await r.text()}`);
+    await new Promise((c) => setTimeout(c, 150));
+  }
 }
 
 /** Sayfadaki oturumun kullanıcı kimliği (katıldıktan sonra). */

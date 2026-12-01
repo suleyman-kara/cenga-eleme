@@ -134,6 +134,8 @@ export async function sunucudakiOyum(matchKey, uid) {
   if (yerel || !uid || !matchKey) return yerel;
   try {
     const s = await getDoc(doc(db, 'matches', matchKey, 'votes', uid));
+    // Henüz sunucuya ulaşmamış (bekleyen) ya da önbellekten gelen kayıt "kabul edildi" sayılmaz.
+    if (s.metadata.hasPendingWrites || s.metadata.fromCache) return null;
     const c = s.exists() ? s.get('choice') : null;
     if (c === 'a' || c === 'b') {
       oyYaz(matchKey, c);
