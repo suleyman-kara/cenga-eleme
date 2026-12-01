@@ -1,0 +1,129 @@
+rules_version = '2';
+
+// CENGA Seramik Boyama Turnuvası — Firestore güvenlik kuralları.
+// Yönetici yetkisi ve "her eşleşmede kişi başı tek oy" kuralı burada, sunucuda korunur.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ▼▼▼ KURULUM: Yönetici e-postasını buraya yaz. ▼▼▼
+    // Firebase konsolu > Authentication > Users bölümünde e-posta/şifre ile açtığın hesap.
+    function adminEmail() {
+      return 'yonetici@ornek.com';
+    }
+    // ▲▲▲ Başka bir yeri değiştirmen gerekmez. ▲▲▲
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email == adminEmail()
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function statePath() {
+      return /databases/$(database)/documents/state/current;
+    }
+
+    function participantPath(uid) {
+      return /databases/$(database)/documents/participants/$(uid);
+    }
+
+    // Durum belgesi henüz yoksa katılım açıktır.
+    function joinOpen() {
+      return !exists(statePath()) || get(statePath()).data.get('joinOpen', true) == true;
+    }
+
+    // Turnuva durumu: herkes okur, yalnızca yönetici yazar.
+    match /state/{docId} {
+      allow read: if signedIn() && docId == 'current';
+      allow write: if isAdmin() && docId == 'current';
+    }
+
+    // Eser fotoğrafı (isimsiz). Herkes okur, yalnızca yönetici yazar.
+    match /paintings/{id} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image is string
+        && request.resource.data.image.size() < 1000000
+        && request.resource.data.image.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+      allow delete: if isAdmin();
+    }
+
+    // Küçük resim (turnuva ağacı için).
+    match /thumbs/{id} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['thumb'])
+        && request.resource.data.thumb is string
+        && request.resource.data.thumb.size() < 150000
+        && request.resource.data.thumb.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+      allow delete: if isAdmin();
+    }
+
+    // Boyayanın adı: yalnızca yönetici görür. Kazanan, turnuva sonunda durum belgesine yazılır.
+    match /artists/{id} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 60;
+    }
+
+    // Katılımcı: kendi belgesini bir kez oluşturur; değiştiremez.
+    // Yönetici yalnızca "banned" alanını değiştirebilir (kaldır / geri al).
+    match /participants/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 24
+        && request.resource.data.joinedAt == request.time
+        && joinOpen();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['banned'])
+        && request.resource.data.banned is bool;
+      allow delete: if isAdmin();
+    }
+
+    // Saat eşitleme: herkes yalnızca kendi belgesine sunucu zamanını yazar.
+    match /clocks/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['t'])
+        && request.resource.data.t == request.time;
+    }
+
+    // Oylar. Belge kimliği = oy verenin kimliği, bu yüzden her eşleşmede kişi başı tek belge olabilir.
+    // Yalnızca oluşturma serbest; güncelleme ve silme yasak (oy değiştirilemez).
+    match /matches/{key}/votes/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && voteOk(key);
+      allow update, delete: if false;
+    }
+
+    function voteOk(key) {
+      let g = get(statePath()).data;
+      let p = participantPath(request.auth.uid);
+      return g.status == 'running'
+        && g.phase == 'voting'
+        && g.matchKey == key
+        && request.time < g.phaseAt + duration.value(g.voteMs + 1000, 'ms')
+        && exists(p)
+        && get(p).data.get('banned', false) == false
+        && request.resource.data.keys().hasOnly(['choice', 'at'])
+        && request.resource.data.choice in ['a', 'b']
+        && request.resource.data.at == request.time;
+    }
+  }
+}
