@@ -100,27 +100,43 @@ export function serit(adet = 9, renkli = false, kucuk = false) {
   return el;
 }
 
-/** Eser çerçevesi; görsel sözü (Promise<string|null>) gelince doldurulur. */
-export function cerceve(gorselSozu, alt = '') {
+/**
+ * Eser çerçevesi. `getir` görsel veri adresini döndüren bir fonksiyon (ya da söz).
+ * Yükleme başarısız olursa çerçeve ekranda kaldığı sürece artan aralıklarla yeniden dener.
+ */
+export function cerceve(getir, alt = '') {
   const img = h('img', { alt, decoding: 'async' });
   const el = h('span', { class: 'cerceve yukleniyor' }, img);
+  const fn = typeof getir === 'function' ? getir : () => Promise.resolve(getir);
   let hazir = false;
-  const bekle = Promise.resolve(gorselSozu)
-    .then((src) => {
+  let deneme = 0;
+  let coz;
+  const bekle = new Promise((r) => {
+    coz = r;
+  });
+  async function dene() {
+    deneme++;
+    try {
+      const src = await fn();
       if (!src) throw new Error('yok');
       img.src = src;
-      return img.decode ? img.decode().catch(() => {}) : null;
-    })
-    .then(() => {
+      if (img.decode) await img.decode().catch(() => {});
       hazir = true;
-      el.classList.remove('yukleniyor');
-      return true;
-    })
-    .catch(() => {
-      el.classList.remove('yukleniyor');
-      el.classList.add('hatali');
-      return false;
-    });
+      el.classList.remove('yukleniyor', 'tekrar', 'hatali');
+      coz(true);
+    } catch {
+      const devam = deneme < 15 && (deneme < 3 || el.isConnected);
+      if (devam) {
+        if (deneme >= 2) el.classList.add('tekrar');
+        setTimeout(dene, Math.min(3000, 600 * deneme));
+      } else {
+        el.classList.remove('yukleniyor', 'tekrar');
+        el.classList.add('hatali');
+        coz(false);
+      }
+    }
+  }
+  dene();
   return { el, bekle, hazirMi: () => hazir };
 }
 
@@ -194,7 +210,7 @@ export function kisaTurAdi(ad) {
 
 export function adTemizle(ad, enFazla = 24) {
   return String(ad || '')
-    .replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g, '')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, enFazla);

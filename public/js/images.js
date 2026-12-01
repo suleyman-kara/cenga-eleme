@@ -1,16 +1,25 @@
 // Telefonda çekilen fotoğrafı küçültüp JPEG veri adresine çevirir.
-// Firestore belgesi en fazla 1 MiB olabilir; eserleri ~150–600 KB arasında tutarız.
+// Firestore belgesi en fazla 1 MiB olabilir; eserleri ~150–350 KB arasında tutarız.
+// Büyük (12 MP) fotoğraf yalnızca bir kez küçültülür; sonraki adımlar (döndürme, küçük resim)
+// bu küçük kopyadan yapılır ve JPEG kodlaması toBlob ile ana iş parçacığını kilitlemeden yapılır.
 
-const BUYUK = { kenar: 1280, kalite: 0.82, sinir: 700_000 };
+const BUYUK = { kenar: 1080, kalite: 0.82, sinir: 480_000 };
 const KUCUK = { kenar: 320, kalite: 0.72, sinir: 90_000 };
+const CALISMA_KENARI = 1080;
 
-export async function dosyaOku(dosya) {
-  if (!dosya || !/^image\//.test(dosya.type || 'image/')) throw new Error('Bu dosya bir fotoğraf değil.');
+const ACILAMADI =
+  'Bu fotoğraf açılamadı. iPhone kullanıyorsan Ayarlar > Kamera > Biçimler bölümünden "En Uyumlu"yu seç ya da fotoğrafın ekran görüntüsünü alıp onu yükle.';
+
+function boyut(kaynak) {
+  return { w: kaynak.naturalWidth || kaynak.width, h: kaynak.naturalHeight || kaynak.height };
+}
+
+async function cozumle(dosya) {
   if ('createImageBitmap' in window) {
     try {
       return await createImageBitmap(dosya, { imageOrientation: 'from-image' });
     } catch {
-      /* eski tarayıcı: <img> ile dene */
+      /* bu tarayıcı biçimi çözemedi ya da seçenekleri desteklemiyor: <img> ile dene */
     }
   }
   const url = URL.createObjectURL(dosya);
@@ -24,11 +33,35 @@ export async function dosyaOku(dosya) {
   }
 }
 
-function boyut(kaynak) {
-  return { w: kaynak.naturalWidth || kaynak.width, h: kaynak.naturalHeight || kaynak.height };
+/**
+ * Dosyayı okur ve hemen en uzun kenarı 1080 px olan bir çalışma tuvaline küçültür.
+ * Büyük orijinal bellekte tutulmaz.
+ */
+export async function dosyaOku(dosya) {
+  if (!dosya || (dosya.type && !/^image\//.test(dosya.type))) throw new Error('Bu dosya bir fotoğraf değil.');
+  let kaynak;
+  try {
+    kaynak = await cozumle(dosya);
+  } catch {
+    throw new Error(ACILAMADI);
+  }
+  try {
+    const { w, h } = boyut(kaynak);
+    if (!w || !h) throw new Error(ACILAMADI);
+    const olcek = Math.min(1, CALISMA_KENARI / Math.max(w, h));
+    const tuval = document.createElement('canvas');
+    tuval.width = Math.max(1, Math.round(w * olcek));
+    tuval.height = Math.max(1, Math.round(h * olcek));
+    const c = tuval.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(kaynak, 0, 0, tuval.width, tuval.height);
+    return tuval;
+  } finally {
+    if (typeof kaynak?.close === 'function') kaynak.close();
+  }
 }
 
-/** Kaynağı döndürüp en uzun kenarı `kenar` olacak şekilde tuvale çizer. */
+/** Kaynağı döndürüp en uzun kenarı `kenar` olacak şekilde yeni tuvale çizer. */
 export function ciz(kaynak, ceyrek = 0, kenar = BUYUK.kenar) {
   const { w, h } = boyut(kaynak);
   if (!w || !h) throw new Error('Fotoğraf okunamadı.');
@@ -49,12 +82,29 @@ export function ciz(kaynak, ceyrek = 0, kenar = BUYUK.kenar) {
   return tuval;
 }
 
-function jpeg(kaynak, ceyrek, ayar) {
+function jpegBlob(tuval, kalite) {
+  return new Promise((coz) => {
+    if (typeof tuval.toBlob !== 'function') return coz(null);
+    tuval.toBlob((b) => coz(b), 'image/jpeg', kalite);
+  });
+}
+
+function veriAdresi(blob) {
+  return new Promise((coz, reddet) => {
+    const r = new FileReader();
+    r.onload = () => coz(String(r.result));
+    r.onerror = () => reddet(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+async function jpeg(kaynak, ceyrek, ayar) {
   let kenar = ayar.kenar;
   for (let deneme = 0; deneme < 6; deneme++) {
     const tuval = ciz(kaynak, ceyrek, kenar);
     for (let q = ayar.kalite; q >= 0.5; q -= 0.08) {
-      const veri = tuval.toDataURL('image/jpeg', q);
+      const blob = await jpegBlob(tuval, q);
+      const veri = blob ? await veriAdresi(blob) : tuval.toDataURL('image/jpeg', q);
       if (!veri.startsWith('data:image/jpeg;base64,')) throw new Error('Bu tarayıcı JPEG üretemiyor.');
       if (veri.length <= ayar.sinir) return veri;
     }
@@ -64,8 +114,10 @@ function jpeg(kaynak, ceyrek, ayar) {
 }
 
 /** Kayıt için tam boy ve küçük resmi hazırlar. */
-export function hazirla(kaynak, ceyrek = 0) {
-  return { image: jpeg(kaynak, ceyrek, BUYUK), thumb: jpeg(kaynak, ceyrek, KUCUK) };
+export async function hazirla(kaynak, ceyrek = 0) {
+  const image = await jpeg(kaynak, ceyrek, BUYUK);
+  const thumb = await jpeg(kaynak, ceyrek, KUCUK);
+  return { image, thumb };
 }
 
 export function gecerliGorsel(veri) {

@@ -227,6 +227,7 @@ export const getDocFromServer = (r) => S().getDoc(r);
 export const setDoc = (r, v, o) => S().setDoc(r, v, o);
 export const runTransaction = (_db, fn) => S().runTransaction(fn);
 export const getCountFromServer = (q) => S().getCountFromServer(q);
+export const getDocs = (q) => S().getDocs(q);
 `;
 const SAHTE_URL = `data:text/javascript,${encodeURIComponent(SAHTE_FIREBASE)}`;
 
@@ -340,6 +341,26 @@ class Sunucu {
     }
     return n;
   }
+  async getDocs(q) {
+    const g = this.gecikme('list', q.yol);
+    await this.bekle(g.yukari);
+    const onek = `${q.yol}/`;
+    const belgeler = [];
+    for (const [yol, v] of this.belgeler) {
+      if (!yol.startsWith(onek) || yol.slice(onek.length).includes('/')) continue;
+      belgeler.push({ id: yol.slice(onek.length), get: (f) => kopya(v[f]), data: () => kopya(v) });
+    }
+    this.sayimlar.push({ t: this.simdi(), yol: q.yol, kosul: 'liste', n: belgeler.length });
+    this.sayimdanSonra?.(q, belgeler.length);
+    await this.bekle(g.asagi);
+    return { size: belgeler.length, forEach: (fn) => belgeler.forEach(fn), docs: belgeler };
+  }
+  /** firestore.rules → closesOnlyAfterWindow: oylama süresi (+1 sn) dolmadan voting fazından çıkılamaz. */
+  kapanisKurali(eski, yeni) {
+    if (!eski || eski.status !== 'running' || eski.phase !== 'voting') return true;
+    if ((yeni.runId ?? '') !== (eski.runId ?? '') || yeni.phase === 'voting') return true;
+    return this.simdi() >= eski.phaseAt.toMillis() + eski.voteMs + 1000;
+  }
   async getCountFromServer(q) {
     const g = this.gecikme('count', q.yol);
     await this.bekle(g.yukari);
@@ -375,7 +396,18 @@ class Sunucu {
       const g = this.gecikme('commit', '');
       await this.bekle(g.yukari);
       const cakisma = [...okunan].some(([y, s]) => (this.surumler.get(y) || 0) !== s);
-      if (!cakisma) for (const [y, v, t] of yazilar) this.yazHemen(y, v, t);
+      if (!cakisma) {
+        for (const [y, v, t] of yazilar) {
+          if (y !== 'state/current') continue;
+          const eski = this.belgeler.get(y);
+          const yeni = t === 'set' ? v : { ...(eski || {}), ...v };
+          if (!this.kapanisKurali(eski, yeni)) {
+            await this.bekle(g.asagi);
+            throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+          }
+        }
+        for (const [y, v, t] of yazilar) this.yazHemen(y, v, t);
+      }
       await this.bekle(g.asagi);
       if (!cakisma) return sonuc;
     }
@@ -394,7 +426,7 @@ class Sunucu {
       g.matchKey === key &&
       t < g.phaseAt.toMillis() + g.voteMs + 1000 &&
       !!p &&
-      !p.banned &&
+      p.approved === true &&
       !this.belgeler.has(yol) &&
       (secim === 'a' || secim === 'b');
     if (kabul) this.yazHemen(yol, { choice: secim, at: this.DAMGA });
@@ -412,6 +444,10 @@ async function cihazAc(sunucu, { izlemeGecikmesi = 30 } = {}) {
   const host = await import(`${JS}host.js?cihaz=${no}`);
   const saat = await import(`${JS}clock.js?cihaz=${no}`);
   const c = { no, host, saat, izlemeGecikmesi };
+  // Yönetici telefonu katılımcı listesini canlı dinler; yalnızca onaylıların oyu sayılır.
+  host.hostOnaylilar(
+    () => new Set([...sunucu.belgeler].filter(([y, v]) => y.startsWith('participants/') && v.approved === true).map(([y]) => y.split('/')[1])),
+  );
   sunucu.cihazlar.push(c);
   host.hostDurum(sunucu.durum() ?? null, false);
   return c;
@@ -446,7 +482,7 @@ function sahneKur(t, { n = 2, katilimci = [] } = {}) {
   globalThis.__sahteFirebase = s;
   const ids = idler(n);
   for (const id of ids) s.yazHemen(`artists/${id}`, { name: `Boyayan ${id}`, createdAt: s.DAMGA });
-  for (const u of katilimci) s.yazHemen(`participants/${u}`, { name: u, joinedAt: s.DAMGA });
+  for (const u of katilimci) s.yazHemen(`participants/${u}`, { name: u, joinedAt: s.DAMGA, approved: true });
   return { s, ids };
 }
 
@@ -478,6 +514,7 @@ test('yapilacakAdim: faz / duraklatma / eksik phaseAt tablosu', async (t) => {
   assert.equal(yapilacakAdim(d({ phase: 'intro', paused: true }), T + 1e9), null);
   assert.equal(yapilacakAdim(d({ phase: 'voting' }), T + SURE.voteMs + KAPANIS_PAYI - 1), null);
   assert.equal(yapilacakAdim(d({ phase: 'voting', paused: true }), T + SURE.voteMs + KAPANIS_PAYI), 'oylamaKapat');
+  assert.equal(yapilacakAdim(d({ phase: 'closing' }), T), 'sonucYaz');
   assert.equal(yapilacakAdim(d({ phase: 'result' }), T + SURE.resultMs), 'ilerle');
   assert.equal(yapilacakAdim(d({ phase: 'result', paused: true }), T + 1e9), null);
   // Kapanış payı, kurallardaki 1 sn toleransın üstünde olmalı.
@@ -590,66 +627,71 @@ test('telefon oylama sırasında uyuyup çok geç uyanırsa: süresinde verilen 
   kapat(c);
 });
 
-/** Yönetici telefonunun saat eşitlemesini, giden yazmanın gecikmeli ulaştığı bir bağlantıda yaptırır. */
-async function gecikmeliEsitle(s, c, gidis = 3000, donus = 50) {
-  const eski = s.gecikme;
-  s.gecikme = (islem, yol) => (islem === 'setDoc' && yol.startsWith('clocks/') ? { yukari: gidis, asagi: donus } : eski(islem, yol));
-  const p = c.saat.saatEsitle(`yonetici${c.no}`, true);
-  await ilerlet(gidis + donus + 200);
-  await p;
-  s.gecikme = eski;
-  return c.saat.saatFarki(); // gerçek fark 0 (sunucu ve telefon aynı saati kullanıyor)
+/**
+ * Saat eşitlemesini, /saat.txt HEAD yanıtlarının `Date` başlığını taklit eden sahte bir fetch ile yaptırır.
+ * gercekFark: sunucu saati − telefon saati. gecikmeler: her örnek için [gidiş, dönüş] ms (yoksa 40/40).
+ */
+async function sahteSaatleEsitle(c, gercekFark, gecikmeler = []) {
+  let n = 0;
+  const eski = globalThis.fetch;
+  globalThis.fetch = async () => {
+    const [gidis, donus] = gecikmeler[n++] || [40, 40];
+    await new Promise((r) => setTimeout(r, gidis));
+    const sunucu = Date.now() + gercekFark;
+    await new Promise((r) => setTimeout(r, donus));
+    return { headers: { get: (h) => (h.toLowerCase() === 'date' ? new Date(Math.floor(sunucu / 1000) * 1000).toUTCString() : null) } };
+  };
+  try {
+    const p = c.saat.saatEsitle(true);
+    await ilerlet(9000);
+    await p;
+  } finally {
+    globalThis.fetch = eski;
+  }
+  return c.saat.saatFarki();
 }
 
-test('saat eşitleme: giden yazma 3 sn geç ulaştığında (yeniden bağlanma) ölçülen fark kural toleransını (1 sn) aşmamalı', async (t) => {
+test('saat eşitleme (Date başlığı): gerçek farkı ~0,3 sn içinde bulur; 3 sn geciken örnek ölçümü bozmaz', async (t) => {
   const { s } = sahneKur(t);
-  const c = await cihazAc(s);
-  const fark = await gecikmeliEsitle(s, c, 3000, 50);
-  // Gerçek fark 0. Ölçüm, gidiş-dönüş süresinin ortasını sunucu damgasıyla eşliyor: hata ≈ (3000-50)/2.
-  assert.ok(Math.abs(fark) < 1000, `ölçülen saat farkı ${fark} ms; gerçek fark 0 ms (oylama bu kadar erken kapanır)`);
+  for (const gercek of [0, 2700, -4200]) {
+    const c = await cihazAc(s);
+    const fark = await sahteSaatleEsitle(c, gercek, [[40, 40], [3000, 50], [40, 40]]);
+    assert.ok(Math.abs(fark - gercek) < 300, `gerçek fark ${gercek} ms, ölçülen ${fark} ms`);
+  }
 });
 
-test('oylar kapanıştan ÖNCE sayılıyor: yönetici saati ileri ölçülmüşse kuralın kabul ettiği oy sonuca girmiyor', async (t) => {
+test('yönetici saati ileri ölçülse bile oylama süresinden önce kapanmaz; kabul edilen her oy sayılır', async (t) => {
   const { s, ids } = sahneKur(t, { n: 2, katilimci: ['u1', 'u2'] });
   const c = await cihazAc(s);
-  const fark = await gecikmeliEsitle(s, c, 3000, 50); // ≈ +1475 ms hatalı ölçüm (önceki test)
+  // Telefon kendini sunucudan 1,5 sn geride sanıyor → kapanmayı 1,5 sn erken dener.
+  await sahteSaatleEsitle(c, 1500);
   baslat(s, ids, { phase: 'voting' });
   const g0 = s.durum();
   const key = g0.matchKey;
   const T = g0.phaseAt.toMillis();
   c.host.hostBaslat();
   setTimeout(() => s.oyVer('u1', key, 'b'), 2000);
-  // Yönetici iki sayımı da bitirdikten hemen sonra (kapanış işlemi henüz yazılmadan) sunucuya bir oy ulaşır:
-  // ör. son saniyede dokunulup mobil ağda ~0,7 sn yolda kalan oy. Kurallar bunu kabul eder (süre+1 sn dolmadı).
-  let sayim = 0;
-  let gecOy = null;
-  s.sayimdanSonra = (q) => {
-    if (q.yol === `matches/${key}/votes` && ++sayim === 2) gecOy = { t: s.simdi() - T, kabul: s.oyVer('u2', key, 'a') };
-  };
+  // Son saniyede dokunulup yolda kalan oy: kurallara göre süre + 1 sn dolmadan ulaşırsa kabul edilir.
+  setTimeout(() => s.oyVer('u2', key, 'a'), g0.voteMs + 700);
   assert.ok(await kosulaKadar(() => s.durum().phase === 'result', 60_000));
   kapat(c);
+  const kapanis = s.olaylar.find((o) => o.phase === 'closing');
+  assert.ok(kapanis && kapanis.t >= T + g0.voteMs + 1000, `oylama erken kapandı: ${kapanis?.t - T} ms`);
   const m = s.durum().bracket.eslesmeler[s.durum().cur];
-  assert.ok(gecOy, 'sayım yapılmadı');
-  assert.equal(gecOy.kabul, true, `oy kurallarca kabul edilmeli (oylama başlangıcından ${gecOy.t} ms sonra)`);
-  const kabul = s.kabulEdilen(key).length;
-  assert.equal(
-    m.va + m.vb,
-    kabul,
-    `kurallarca kabul edilen ${kabul} oydan yalnızca ${m.va + m.vb} tanesi sayıldı (saat farkı ölçümü ${fark} ms, oy ${gecOy.t} ms'de geldi)`,
-  );
+  assert.equal(s.kabulEdilen(key).length, 2, 'süresinde gelen iki oy da kabul edilmeli');
+  assert.equal(m.va + m.vb, 2, 'kabul edilen her oy sayılmalı');
 });
 
-test('saat doğruyken kapanıştan sonra gelen oy kurallarca reddedilir; sayılmayan kabul edilmiş oy kalmaz', async (t) => {
+test('kapanıştan sonra gelen oy kurallarca reddedilir; sayılmayan kabul edilmiş oy kalmaz', async (t) => {
   const { s, ids } = sahneKur(t, { n: 2, katilimci: ['u1', 'u2'] });
   const c = await cihazAc(s);
   baslat(s, ids, { phase: 'voting' });
   const key = s.durum().matchKey;
   c.host.hostBaslat();
   setTimeout(() => s.oyVer('u1', key, 'b'), 2000);
-  let sayim = 0;
   let gecOy = null;
   s.sayimdanSonra = (q) => {
-    if (q.yol === `matches/${key}/votes` && ++sayim === 2) gecOy = s.oyVer('u2', key, 'a');
+    if (q.yol === `matches/${key}/votes` && gecOy === null) gecOy = s.oyVer('u2', key, 'a');
   };
   assert.ok(await kosulaKadar(() => s.durum().phase === 'result', 60_000));
   kapat(c);
@@ -658,7 +700,7 @@ test('saat doğruyken kapanıştan sonra gelen oy kurallarca reddedilir; sayılm
   assert.equal(m.va + m.vb, s.kabulEdilen(key).length);
 });
 
-test('çıkarılan (banned) katılımcının o eşleşmede verdiği oy sonuca sayılmamalı', async (t) => {
+test('oylama sürerken çıkarılan katılımcının o eşleşmedeki oyu sonuca sayılmaz', async (t) => {
   const { s, ids } = sahneKur(t, { n: 2, katilimci: ['u1', 'u2', 'kopya'] });
   const c = await cihazAc(s);
   baslat(s, ids, { phase: 'voting' });
@@ -668,7 +710,7 @@ test('çıkarılan (banned) katılımcının o eşleşmede verdiği oy sonuca sa
   setTimeout(() => s.oyVer('kopya', key, 'b'), 1500);
   setTimeout(() => s.oyVer('u2', key, 'b'), 2000);
   // Yönetici, aynı kişinin ikinci cihazı olduğunu fark edip "kopya"yı oylama sürerken çıkarır.
-  setTimeout(() => s.yazHemen('participants/kopya', { banned: true }, 'update'), 4000);
+  setTimeout(() => s.yazHemen('participants/kopya', { approved: false }, 'update'), 4000);
   assert.ok(await kosulaKadar(() => s.durum().phase === 'result', 60_000));
   kapat(c);
   const m = s.durum().bracket.eslesmeler[s.durum().cur];

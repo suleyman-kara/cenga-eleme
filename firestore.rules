@@ -6,10 +6,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ▼▼▼ KURULUM: Yönetici e-postasını buraya yaz. ▼▼▼
-    // Firebase konsolu > Authentication > Users bölümünde e-posta/şifre ile açtığın hesap.
-    function adminEmail() {
-      return 'yonetici@ornek.com';
+    // ▼▼▼ KURULUM: Yönetici hesabının kullanıcı kimliğini (UID) buraya yaz. ▼▼▼
+    // Yönetici olarak giriş yapınca uygulama bu kimliği ekranda gösterir;
+    // Firebase konsolu > Authentication > Users listesinde de "User UID" sütununda görünür.
+    function adminUid() {
+      return 'YONETICI-UID-BURAYA';
     }
     // ▲▲▲ Başka bir yeri değiştirmen gerekmez. ▲▲▲
 
@@ -18,9 +19,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn()
-        && request.auth.token.email == adminEmail()
-        && request.auth.token.firebase.sign_in_provider == 'password';
+      return signedIn() && request.auth.uid == adminUid();
     }
 
     function statePath() {
@@ -36,15 +35,30 @@ service cloud.firestore {
       return !exists(statePath()) || get(statePath()).data.get('joinOpen', true) == true;
     }
 
+    // Oylama süresi (voteMs + 1 sn tolerans) dolmadan oylama kapatılamaz.
+    // Böylece sayım, yönetici telefonunun saatinden bağımsız olarak hep kapanmış bir oylamada yapılır.
+    function closesOnlyAfterWindow() {
+      let eski = resource.data;
+      let yeni = request.resource.data;
+      let oylamaKapaniyor = eski.get('status', '') == 'running'
+        && eski.get('phase', '') == 'voting'
+        && yeni.get('runId', '') == eski.get('runId', '')
+        && yeni.get('phase', '') != 'voting';
+      return !oylamaKapaniyor
+        || request.time >= eski.phaseAt + duration.value(eski.voteMs + 1000, 'ms');
+    }
+
     // Turnuva durumu: herkes okur, yalnızca yönetici yazar.
     match /state/{docId} {
       allow read: if signedIn() && docId == 'current';
-      allow write: if isAdmin() && docId == 'current';
+      allow create, delete: if isAdmin() && docId == 'current';
+      allow update: if isAdmin() && docId == 'current' && closesOnlyAfterWindow();
     }
 
-    // Eser fotoğrafı (isimsiz). Herkes okur, yalnızca yönetici yazar.
+    // Eser fotoğrafı (isimsiz). Tek tek okunur; toplu listeleme yalnızca yöneticiye açık.
     match /paintings/{id} {
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if isAdmin();
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['image'])
         && request.resource.data.image is string
@@ -55,7 +69,8 @@ service cloud.firestore {
 
     // Küçük resim (turnuva ağacı için).
     match /thumbs/{id} {
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if isAdmin();
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['thumb'])
         && request.resource.data.thumb is string
@@ -74,31 +89,32 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 60;
     }
 
+    // Görünür ad: 2–24 karakter, baş/son boşluk, art arda boşluk, kontrol ve
+    // görünmez biçim karakterleri (sağdan sola işareti, sıfır genişlikli boşluk vb.) yok.
+    function validName(n) {
+      return n is string
+        && n.size() >= 2
+        && n.size() <= 24
+        && n.trim() == n
+        && n.matches('[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+')
+        && !n.matches('.*\\s\\s.*');
+    }
+
     // Katılımcı: kendi belgesini bir kez oluşturur; değiştiremez.
-    // Yönetici yalnızca "banned" alanını değiştirebilir (kaldır / geri al).
+    // Yönetici yalnızca "approved" alanını değiştirir: true = onaylı (oy verebilir), false = çıkarıldı.
+    // Alan yoksa katılımcı onay bekliyordur ve oy veremez. Bu, sahte anonim hesaplarla çoklu oyu engeller.
     match /participants/{uid} {
       allow read: if signedIn();
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() >= 2
-        && request.resource.data.name.size() <= 24
+        && validName(request.resource.data.name)
         && request.resource.data.joinedAt == request.time
         && joinOpen();
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['banned'])
-        && request.resource.data.banned is bool;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved'])
+        && request.resource.data.approved is bool;
       allow delete: if isAdmin();
-    }
-
-    // Saat eşitleme: herkes yalnızca kendi belgesine sunucu zamanını yazar.
-    match /clocks/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow create, update: if signedIn()
-        && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['t'])
-        && request.resource.data.t == request.time;
     }
 
     // Oylar. Belge kimliği = oy verenin kimliği, bu yüzden her eşleşmede kişi başı tek belge olabilir.
@@ -120,7 +136,7 @@ service cloud.firestore {
         && g.matchKey == key
         && request.time < g.phaseAt + duration.value(g.voteMs + 1000, 'ms')
         && exists(p)
-        && get(p).data.get('banned', false) == false
+        && get(p).data.get('approved', false) == true
         && request.resource.data.keys().hasOnly(['choice', 'at'])
         && request.resource.data.choice in ['a', 'b']
         && request.resource.data.at == request.time;

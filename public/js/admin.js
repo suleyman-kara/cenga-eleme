@@ -17,7 +17,7 @@ import {
 import { sunucuSimdi, ms } from './clock.js';
 import { h, ikon, yildiz, cerceve, bildir, basHarf, onceMetni, yuzde, adTemizle } from './ui.js';
 import { dosyaOku, hazirla } from './images.js';
-import { kucukResimler, kucukEkle, kucukSil, eserGorseli } from './store.js';
+import { kucukResimler, tumKucukResimler, kucukEkle, kucukSil, eserGorseli } from './store.js';
 import { agacKur, baslangicDurumu, tahminiSure, turIciSira, siradaki, kazananEser, VARSAYILAN_SURELER, EN_AZ_ESER } from './bracket.js';
 import { hostHatasi, hostDinle, toplamOy } from './host.js';
 
@@ -51,7 +51,7 @@ export function yoneticiVerisiniDinle(yenile) {
         const liste = [];
         q.forEach((d) => {
           const v = d.data();
-          liste.push({ id: d.id, ad: String(v.name || ''), t: ms(v.joinedAt) || 0, banned: !!v.banned });
+          liste.push({ id: d.id, ad: String(v.name || ''), t: ms(v.joinedAt) || 0, approved: typeof v.approved === 'boolean' ? v.approved : null });
         });
         liste.sort((a, b) => a.t - b.t);
         yon.katilimcilar = liste;
@@ -69,7 +69,48 @@ export function yoneticiVerisiniBirak() {
   yon.katilimcilar = null;
 }
 
-const aktifKatilimcilar = () => (yon.katilimcilar || []).filter((k) => !k.banned);
+// approved: true = onaylı (oy verebilir), null = onay bekliyor, false = çıkarıldı.
+const aktifKatilimcilar = () => (yon.katilimcilar || []).filter((k) => k.approved !== false);
+const onayliKatilimcilar = () => (yon.katilimcilar || []).filter((k) => k.approved === true);
+const bekleyenKatilimcilar = () => (yon.katilimcilar || []).filter((k) => k.approved === null);
+
+async function onayla(liste, deger = true) {
+  for (let i = 0; i < liste.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const k of liste.slice(i, i + 400)) batch.update(doc(db, 'participants', k.id), { approved: deger });
+    await batch.commit();
+  }
+}
+
+async function hepsiniOnayla() {
+  const liste = bekleyenKatilimcilar();
+  if (!liste.length) return;
+  try {
+    await onayla(liste);
+    bildir(`${liste.length} kişi onaylandı.`);
+  } catch (e) {
+    islemHatasi(e);
+  }
+}
+
+/** "N kişi onay bekliyor · Hepsini onayla" şeridi; bekleyen yoksa gizlenir. */
+function onaySeridi() {
+  const metin = h('span', { style: { flex: '1', fontWeight: '800' } });
+  const el = h(
+    'div',
+    { class: 'onay-serit', hidden: true, role: 'status' },
+    metin,
+    h('button', { class: 'btn btn-birincil btn-kucuk', type: 'button', onClick: hepsiniOnayla }, ikon('onay', 18, 2.6), 'Hepsini onayla'),
+  );
+  return {
+    el,
+    guncelle() {
+      const n = bekleyenKatilimcilar().length;
+      el.hidden = n === 0;
+      metin.textContent = `${n} kişi onay bekliyor`;
+    },
+  };
+}
 
 // ───────── Ortak parçalar ─────────
 
@@ -97,17 +138,19 @@ function sayfa(kok, ...parcalar) {
 }
 
 /** İki adımlı onay: ilk dokunuşta buton "Emin misin?" olur. */
-function onayliButon(etiket, onayEtiketi, eylem, sinif = 'btn btn-tehlike') {
+function onayliButon(etiket, onayEtiketi, eylem, sinif = 'btn btn-tehlike', ariaEtiketi = null) {
   let bekliyor = false;
   let zaman = null;
-  const b = h('button', { class: sinif, type: 'button' }, etiket);
+  const b = h('button', { class: sinif, type: 'button', 'aria-label': ariaEtiketi }, etiket);
   b.addEventListener('click', async () => {
     if (!bekliyor) {
       bekliyor = true;
       b.textContent = onayEtiketi;
+      if (ariaEtiketi) b.setAttribute('aria-label', `${ariaEtiketi}: onaylamak için tekrar dokun`);
       zaman = setTimeout(() => {
         bekliyor = false;
-        b.textContent = etiket;
+        b.replaceChildren(etiket);
+        if (ariaEtiketi) b.setAttribute('aria-label', ariaEtiketi);
       }, 4000);
       return;
     }
@@ -118,7 +161,8 @@ function onayliButon(etiket, onayEtiketi, eylem, sinif = 'btn btn-tehlike') {
       await eylem();
     } finally {
       b.disabled = false;
-      b.textContent = etiket;
+      b.replaceChildren(etiket);
+      if (ariaEtiketi) b.setAttribute('aria-label', ariaEtiketi);
     }
   });
   return b;
@@ -205,7 +249,30 @@ export function yetkisizEkrani(kok, c) {
     kok,
     ustCubuk({}),
     h('h1', { class: 'baslik', style: { marginTop: '16px' } }, 'Bu hesap yönetici değil'),
-    h('p', { class: 'govde soluk' }, `${c.user?.email || 'Bu hesap'} ile giriş yaptın. Yönetici e-postası firestore.rules dosyasındaki adminEmail satırında yazan adres olmalı.`),
+    h('p', { class: 'govde soluk' }, `${c.user?.email || 'Bu hesap'} ile giriş yaptın. Bu hesabı yönetici yapmak için aşağıdaki kimliği firestore.rules dosyasındaki adminUid satırına yazıp yeniden yayınla (npm run deploy).`),
+    h(
+      'section',
+      { class: 'kart yigin' },
+      h('p', { class: 'etiket' }, 'Kullanıcı kimliğin (UID)'),
+      h('p', { class: 'link-metni', id: 'uid' }, c.user?.uid || ''),
+      h(
+        'button',
+        {
+          class: 'btn btn-ikincil btn-kucuk',
+          type: 'button',
+          onClick: async () => {
+            try {
+              await navigator.clipboard.writeText(c.user?.uid || '');
+              bildir('Kimlik kopyalandı.');
+            } catch {
+              bildir(c.user?.uid || '', 8000);
+            }
+          },
+        },
+        ikon('kopyala', 18),
+        'Kimliği kopyala',
+      ),
+    ),
     h('button', { class: 'btn btn-koyu', type: 'button', onClick: () => signOut(auth) }, 'Çıkış yap'),
     h('a', { class: 'baglanti', href: '#/' }, 'Katılımcı ekranına dön'),
   );
@@ -223,6 +290,7 @@ export function panelEkrani(kok, c) {
   const kisiOnizleme = h('div', { class: 'onizleme kisiler' });
   const baslatNot = h('p', { class: 'kucuk soluk ortada' });
   const baslat = h('a', { class: 'btn btn-koyu', href: '#/yonetim/baslat' }, 'Turnuvayı başlat', ikon('ileri', 20, 2.4));
+  const onay = onaySeridi();
 
   async function kopyala() {
     try {
@@ -249,6 +317,7 @@ export function panelEkrani(kok, c) {
     kok,
     ustCubuk({ sag: durumRozeti(c.oyun) }),
     h('h1', { class: 'baslik', style: { fontSize: '26px', lineHeight: '32px', fontWeight: '800' } }, 'Yönetim paneli'),
+    onay.el,
     h(
       'section',
       { class: 'kart yigin-3' },
@@ -284,6 +353,7 @@ export function panelEkrani(kok, c) {
       ? `${n} eser hazır · ${n - 1} eşleşme · yaklaşık ${Math.max(1, Math.round(tahminiSure(n) / 60000))} dakika`
       : 'Başlatmak için en az 2 eser ekle.';
     kisiOnizleme.replaceChildren(...kisiler.slice(-3).map((k) => h('span', { class: 'avatar' }, basHarf(k.ad))));
+    onay.guncelle();
     // Durum belgesindeki sayı eser listesinden saparsa düzelt.
     if (eserler && c2.oyun && c2.oyun.paintingCount !== n && c2.oyun.status !== 'running') {
       setDoc(durumRef(), { paintingCount: n }, { merge: true }).catch(() => {});
@@ -353,8 +423,12 @@ export function ekleEkrani(kok, c) {
 
   async function isle() {
     await new Promise((r) => requestAnimationFrame(r));
-    hazir = hazirla(kaynak, ceyrek);
-    ciz();
+    const k = kaynak;
+    const sonuc = await hazirla(k, ceyrek);
+    if (k === kaynak) {
+      hazir = sonuc;
+      ciz();
+    }
   }
 
   function ciz() {
@@ -409,7 +483,12 @@ export function ekleEkrani(kok, c) {
       batch.set(doc(db, 'thumbs', id), { thumb: kaydedilen.thumb });
       batch.set(doc(db, 'artists', id), { name: ad, createdAt: serverTimestamp() });
       batch.set(durumRef(), { paintingCount: increment(1) }, { merge: true });
-      await batch.commit();
+      const yavas = setTimeout(() => bildir('Bağlantı bekleniyor. Kayıt internete bağlanınca tamamlanacak; sayfayı kapatma.', 6000), 4000);
+      try {
+        await batch.commit();
+      } finally {
+        clearTimeout(yavas);
+      }
       kucukEkle(id, kaydedilen.thumb);
       eklenen++;
       sayacRozet.hidden = false;
@@ -498,7 +577,7 @@ export function eserlerEkrani(kok, c) {
             'div',
             { class: 'alt' },
             h('span', null, e.ad),
-            calisiyor ? null : onayliButon(ikon('cop', 20), 'Sil?', () => sil(e), 'btn-ikon sil-buton'),
+            calisiyor ? null : onayliButon(ikon('cop', 20), 'Sil?', () => sil(e), 'btn-ikon sil-buton', `${e.ad} adlı kişinin eserini sil`),
           ),
         );
       }),
@@ -510,7 +589,7 @@ export function eserlerEkrani(kok, c) {
     const yeni = idler.join(',');
     if (yeni === imza) return;
     imza = yeni;
-    kucukResimler(idler)
+    tumKucukResimler()
       .then((harita) => {
         kucukler = harita;
         ciz();
@@ -543,7 +622,8 @@ export function katilimcilarEkrani(kok, c) {
   const sayi = h('span', { class: 'sag-metin' }, '');
   const anahtar = h('button', { class: 'anahtar', type: 'button', role: 'switch', 'aria-label': 'Yeni katılım' });
   const anahtarMetin = h('span', { class: 'kucuk soluk' });
-  const liste = h('div', { class: 'liste' });
+  const bekleyenler = h('section', { class: 'yigin-3' });
+  const onaylilar = h('section', { class: 'yigin-3' });
   const cikarilanlar = h('section', { class: 'yigin-3', hidden: true });
 
   anahtar.addEventListener('click', async () => {
@@ -558,13 +638,28 @@ export function katilimcilarEkrani(kok, c) {
     }
   });
 
-  async function cikar(k, deger) {
+  async function degistir(k, deger, mesaj) {
     try {
-      await updateDoc(doc(db, 'participants', k.id), { banned: deger });
-      bildir(deger ? `${k.ad} çıkarıldı.` : `${k.ad} geri alındı.`);
+      await updateDoc(doc(db, 'participants', k.id), { approved: deger });
+      bildir(mesaj);
     } catch (e) {
       islemHatasi(e);
     }
+  }
+
+  function satir(k, ayni, sim, ...butonlar) {
+    return h(
+      'div',
+      { class: 'liste-satir' },
+      h('span', { class: 'avatar' }, basHarf(k.ad)),
+      h(
+        'div',
+        { class: 'bilgi' },
+        h('span', { class: 'ad' }, h('span', null, k.ad), ayni ? h('span', { class: 'rozet rozet-uyari' }, 'Aynı isim') : null),
+        h('span', { class: 'kucuk soluk' }, onceMetni(k.t, sim)),
+      ),
+      ...butonlar,
+    );
   }
 
   function ciz() {
@@ -572,51 +667,55 @@ export function katilimcilarEkrani(kok, c) {
     anahtar.setAttribute('aria-checked', String(acik));
     anahtarMetin.textContent = acik ? 'Açık: linke giren herkes katılabilir.' : 'Kapalı: yeni kimse katılamaz.';
     const tum = yon.katilimcilar || [];
-    const aktif = tum.filter((k) => !k.banned);
+    const aktif = tum.filter((k) => k.approved !== false);
     sayi.textContent = yon.katilimcilar ? String(aktif.length) : '';
     const say = new Map();
     for (const k of aktif) {
       const a = k.ad.toLocaleLowerCase('tr-TR');
       say.set(a, (say.get(a) || 0) + 1);
     }
-    const simdi = sunucuSimdi();
-    liste.replaceChildren(
-      ...(aktif.length
-        ? aktif
-            .slice()
-            .reverse()
-            .map((k) =>
-              h(
-                'div',
-                { class: 'liste-satir' },
-                h('span', { class: 'avatar' }, basHarf(k.ad)),
-                h(
-                  'div',
-                  { class: 'bilgi' },
-                  h('span', { class: 'ad' }, h('span', null, k.ad), say.get(k.ad.toLocaleLowerCase('tr-TR')) > 1 ? h('span', { class: 'rozet rozet-uyari' }, 'Aynı isim') : null),
-                  h('span', { class: 'kucuk soluk' }, onceMetni(k.t, simdi)),
-                ),
-                onayliButon(ikon('kapat', 20, 2.2), 'Çıkar?', () => cikar(k, true), 'btn-ikon cikar-buton'),
-              ),
-            )
-        : [h('p', { class: 'kucuk soluk', style: { padding: '16px 0' } }, 'Henüz kimse katılmadı.')]),
+    const ayni = (k) => say.get(k.ad.toLocaleLowerCase('tr-TR')) > 1;
+    const sim = sunucuSimdi();
+
+    const bek = tum.filter((k) => k.approved === null).slice().reverse();
+    bekleyenler.hidden = bek.length === 0;
+    bekleyenler.replaceChildren(
+      h('div', { class: 'ust-satir' }, h('h2', { class: 'etiket' }, `Onay bekleyenler (${bek.length})`), h('button', { class: 'btn btn-birincil btn-kucuk', type: 'button', onClick: hepsiniOnayla }, ikon('onay', 18, 2.6), 'Hepsini onayla')),
+      h(
+        'div',
+        { class: 'liste' },
+        ...bek.map((k) =>
+          satir(
+            k,
+            ayni(k),
+            sim,
+            h('button', { class: 'btn btn-ikincil btn-kucuk', type: 'button', 'aria-label': `${k.ad} adlı katılımcıyı onayla`, onClick: () => degistir(k, true, `${k.ad} onaylandı.`) }, ikon('onay', 18, 2.6), 'Onayla'),
+            onayliButon(ikon('kapat', 20, 2.2), 'Çıkar?', () => degistir(k, false, `${k.ad} çıkarıldı.`), 'btn-ikon cikar-buton', `${k.ad} adlı katılımcıyı çıkar`),
+          ),
+        ),
+      ),
     );
-    const cik = tum.filter((k) => k.banned);
+
+    const ona = tum.filter((k) => k.approved === true).slice().reverse();
+    onaylilar.replaceChildren(
+      h('h2', { class: 'etiket' }, `Onaylananlar (${ona.length})`),
+      h(
+        'div',
+        { class: 'liste' },
+        ...(ona.length
+          ? ona.map((k) => satir(k, ayni(k), sim, onayliButon(ikon('kapat', 20, 2.2), 'Çıkar?', () => degistir(k, false, `${k.ad} çıkarıldı.`), 'btn-ikon cikar-buton', `${k.ad} adlı katılımcıyı çıkar`)))
+          : [h('p', { class: 'kucuk soluk', style: { padding: '16px 0' } }, bek.length ? 'Henüz kimse onaylanmadı.' : 'Henüz kimse katılmadı.')]),
+      ),
+    );
+
+    const cik = tum.filter((k) => k.approved === false);
     cikarilanlar.hidden = cik.length === 0;
     cikarilanlar.replaceChildren(
       h('h2', { class: 'etiket' }, `Çıkarılanlar (${cik.length})`),
       h(
         'div',
         { class: 'liste' },
-        ...cik.map((k) =>
-          h(
-            'div',
-            { class: 'liste-satir' },
-            h('span', { class: 'avatar' }, basHarf(k.ad)),
-            h('div', { class: 'bilgi' }, h('span', { class: 'ad' }, h('span', null, k.ad))),
-            h('button', { class: 'btn btn-ikincil btn-kucuk', type: 'button', onClick: () => cikar(k, false) }, ikon('geriAl', 18), 'Geri al'),
-          ),
-        ),
+        ...cik.map((k) => satir(k, false, sim, h('button', { class: 'btn btn-ikincil btn-kucuk', type: 'button', 'aria-label': `${k.ad} adlı katılımcıyı geri al`, onClick: () => degistir(k, true, `${k.ad} geri alındı.`) }, ikon('geriAl', 18), 'Geri al'))),
       ),
     );
   }
@@ -625,8 +724,9 @@ export function katilimcilarEkrani(kok, c) {
     kok,
     ustCubuk({ geri: '#/yonetim', baslik: 'Katılımcılar', sag: sayi }),
     h('section', { class: 'kart', style: { display: 'flex', alignItems: 'center', gap: '12px' } }, h('div', { class: 'yigin', style: { gap: '2px', flex: '1' } }, h('span', { style: { fontWeight: '800' } }, 'Yeni katılım'), anahtarMetin), anahtar),
-    h('p', { class: 'kucuk soluk' }, 'Aynı kişi iki kez girdiyse fazlasını çıkar. Çıkarılan kişi oy veremez.'),
-    liste,
+    h('p', { class: 'kucuk soluk' }, 'Yalnızca onayladığın kişiler oy verebilir. Salondakileri onayla; tanımadığın ya da aynı kişinin ikinci kaydını çıkar.'),
+    bekleyenler,
+    onaylilar,
     cikarilanlar,
   );
   ciz();
@@ -644,6 +744,7 @@ export function baslatEkrani(kok, c, eylem) {
   const govde = h('div', { class: 'yigin-3' });
   const buton = h('button', { class: 'btn btn-birincil', type: 'button' }, ikon('oynat', 20), 'Turnuvayı başlat');
   const not = h('p', { class: 'kucuk soluk ortada' });
+  const onay = onaySeridi();
   let basliyor = false;
 
   buton.addEventListener('click', async () => {
@@ -667,7 +768,8 @@ export function baslatEkrani(kok, c, eylem) {
 
   function ciz() {
     const n = (yon.sanatcilar || []).length;
-    const kisi = aktifKatilimcilar().length;
+    const kisi = onayliKatilimcilar().length;
+    onay.guncelle();
     if (c.oyun?.status === 'running') {
       govde.replaceChildren(h('p', { class: 'not' }, 'Turnuva zaten sürüyor.'), h('a', { class: 'btn btn-koyu', href: '#/yonetim' }, 'Canlı yönetime git'));
       buton.hidden = true;
@@ -714,10 +816,11 @@ export function baslatEkrani(kok, c, eylem) {
       ),
       h('div', { class: 'uyari' }, ikon('telefon', 22), h('span', null, 'Turnuvayı bu telefon ilerletir. Bitene kadar bu ekranı açık tut, telefonu kilitleme.')),
     );
-    not.textContent = `${kisi} katılımcı bağlı. Başladıktan sonra eser eklenemez.`;
+    const bek = bekleyenKatilimcilar().length;
+    not.textContent = `${kisi} onaylı katılımcı${bek ? `, ${bek} kişi onay bekliyor (onaylanmayanlar oy veremez)` : ''}. Başladıktan sonra eser eklenemez.`;
   }
 
-  sayfa(kok, ustCubuk({ geri: '#/yonetim', baslik: 'Turnuvayı başlat' }), govde, h('div', { class: 'yigin itele' }, buton, not));
+  sayfa(kok, ustCubuk({ geri: '#/yonetim', baslik: 'Turnuvayı başlat' }), onay.el, govde, h('div', { class: 'yigin itele' }, buton, not));
   ciz();
   return {
     guncelle(c2) {
@@ -744,13 +847,22 @@ export function canliEkrani(kok, c, eylem) {
   const durdurButon = h('button', { class: 'btn btn-koyu btn-kucuk', type: 'button', style: { minHeight: '56px', width: '100%' } });
   const durdurNot = h('p', { class: 'kucuk soluk', style: { fontSize: '13px', marginTop: '-6px' } });
   const sonraki = h('div', { class: 'kart', style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px' } });
+  const onay = onaySeridi();
+  const iptal = onayliButon('Turnuvayı iptal et', 'Emin misin? Turnuva silinecek', async () => {
+    try {
+      await eylem.sifirla(c.oyun?.runId);
+      bildir('Turnuva iptal edildi.');
+    } catch (e) {
+      islemHatasi(e);
+    }
+  });
   let kucukler = new Map();
   let anahtar = '';
   let oySorgu = null;
   let sorguAnahtar = '';
   let sonSayi = 0;
 
-  kucukResimler()
+  tumKucukResimler()
     .then((m) => {
       kucukler = m;
       anahtar = '';
@@ -761,7 +873,11 @@ export function canliEkrani(kok, c, eylem) {
   durdurButon.addEventListener('click', async () => {
     durdurButon.disabled = true;
     try {
-      await updateDoc(durumRef(), { paused: !c.oyun?.paused });
+      const s = c.oyun;
+      const devam = !!s?.paused;
+      // Devam edilince bekleyen tanıtım ya da sonuç ekranı herkes için baştan gösterilir.
+      const yenidenBaslat = devam && (s.phase === 'intro' || s.phase === 'result');
+      await updateDoc(durumRef(), yenidenBaslat ? { paused: false, phaseAt: serverTimestamp() } : { paused: !devam });
     } catch (e) {
       islemHatasi(e);
     } finally {
@@ -796,8 +912,9 @@ export function canliEkrani(kok, c, eylem) {
     const m = es[s.cur];
     const tur = s.bracket.turlar[m.r - 1];
     const { sira, toplam } = turIciSira(es, s.cur);
-    const kisi = aktifKatilimcilar().length;
+    const kisi = onayliKatilimcilar().length;
     oyToplam.textContent = ` / ${kisi}`;
+    onay.guncelle();
     if (sorguAnahtar !== s.matchKey) {
       sorguAnahtar = s.matchKey;
       sonSayi = 0;
@@ -828,7 +945,7 @@ export function canliEkrani(kok, c, eylem) {
     if (s.phase === 'result') {
       const [pa, pb] = yuzde(m.va, m.vb);
       oyNot.textContent = `Sonuç: A %${pa} (${m.va}) – B %${pb} (${m.vb})${m.tie ? ' · eşitlik, kura ile' : ''}`;
-    } else if (s.phase === 'voting') {
+    } else if (s.phase === 'voting' || s.phase === 'closing') {
       oyNot.textContent = 'Hangi esere kaç oy geldiği süre bitince açıklanır.';
     } else {
       oyNot.textContent = `${tur.ad} başlıyor.`;
@@ -841,9 +958,10 @@ export function canliEkrani(kok, c, eylem) {
     if (sIdx >= 0) {
       const n = es[sIdx];
       const sn = turIciSira(es, sIdx);
+      const kutu = (id, taraf) => (id ? h('span', { class: `kucuk-eser kazanan-${taraf}`, style: { width: '36px', height: '48px' } }, kucukler.get(id) ? h('img', { src: kucukler.get(id), alt: '' }) : '?') : h('span', { class: 'kucuk-eser bos', style: { width: '36px', height: '48px' } }, '?'));
       sonraki.hidden = false;
       sonraki.replaceChildren(
-        h('div', { style: { display: 'flex', gap: '4px' } }, h('span', { class: 'kucuk-eser kazanan-a', style: { width: '36px', height: '48px' } }, n.a && kucukler.get(n.a) ? h('img', { src: kucukler.get(n.a), alt: '' }) : '?'), h('span', { class: 'kucuk-eser kazanan-b', style: { width: '36px', height: '48px' } }, n.b && kucukler.get(n.b) ? h('img', { src: kucukler.get(n.b), alt: '' }) : '?')),
+        h('div', { style: { display: 'flex', gap: '4px' } }, kutu(n.a, 'a'), kutu(n.b, 'b')),
         h('div', { class: 'yigin', style: { gap: '2px' } }, h('span', { class: 'etiket' }, 'Sıradaki'), h('span', { style: { fontWeight: '800' } }, `${s.bracket.turlar[n.r - 1].ad} · ${sn.sira} / ${sn.toplam}`)),
       );
     } else {
@@ -861,7 +979,7 @@ export function canliEkrani(kok, c, eylem) {
     if (s.phase === 'intro') {
       kalan = t0 + s.introMs - simdi;
       metin = kalan > 0 ? 'Tur tanıtılıyor' : s.paused ? 'Duraklatıldı' : 'Oylama açılıyor…';
-    } else if (s.phase === 'voting') {
+    } else if (s.phase === 'voting' || s.phase === 'closing') {
       kalan = t0 + s.voteMs - simdi;
       metin = kalan > 0 ? 'Oylama sürüyor' : 'Oylar sayılıyor…';
     } else if (s.phase === 'result') {
@@ -879,6 +997,7 @@ export function canliEkrani(kok, c, eylem) {
     ustCubuk({ sag: rozetYeri }),
     h('div', { class: 'uyari' }, ikon('telefon', 22), h('span', null, 'Bu ekran açık kalsın. Turnuvayı bu telefon ilerletiyor.')),
     hataSerit,
+    onay.el,
     h(
       'section',
       { class: 'kart-gece yigin-3' },
@@ -890,7 +1009,7 @@ export function canliEkrani(kok, c, eylem) {
     h('div', { class: 'satir-esit' }, durdurButon, h('a', { class: 'btn btn-ikincil btn-kucuk', href: '#/agac', style: { minHeight: '56px', width: '100%' } }, ikon('agac', 20), 'Ağaç')),
     durdurNot,
     sonraki,
-    h('a', { class: 'baglanti itele', href: '#/' }, 'Katılımcı ekranını aç'),
+    h('div', { class: 'yigin itele' }, h('a', { class: 'baglanti', href: '#/' }, 'Katılımcı ekranını aç'), iptal),
   );
   ciz();
   tik();
@@ -907,11 +1026,11 @@ export function canliEkrani(kok, c, eylem) {
   };
 }
 
+/** Şu ankinden sonra oynanacak ilk eşleşme (bir üst turun tarafları henüz belli olmasa da). */
 function siradakiSonra(es, cur) {
   for (let i = cur + 1; i < es.length; i++) {
-    if (!es[i].w && es[i].a && es[i].b) return i;
+    if (!es[i].w && !es[i].bye) return i;
   }
-  // Sonraki tur henüz dolmadıysa yine de gösterilebilecek ilk eşleşme
   return -1;
 }
 
@@ -933,7 +1052,7 @@ export function bittiEkrani(kok, c, eylem) {
 
   const sifirla = onayliButon('Yeni turnuva için sıfırla', 'Emin misin? Sonuçlar silinecek', async () => {
     try {
-      await eylem.sifirla();
+      await eylem.sifirla(s.runId);
       bildir('Turnuva sıfırlandı.');
     } catch (e) {
       islemHatasi(e);
@@ -960,12 +1079,12 @@ export function bittiEkrani(kok, c, eylem) {
     h(
       'section',
       { class: 'kart-gece', style: { display: 'flex', gap: '14px', alignItems: 'center' } },
-      h('div', { class: 'bitti-karo' }, cerceve(eserGorseli(kazanan.pid), 'Kazanan eser').el),
+      h('div', { class: 'bitti-karo' }, cerceve(() => eserGorseli(kazanan.pid), 'Kazanan eser').el),
       h('div', { class: 'yigin', style: { gap: '6px', minWidth: '0' } }, h('span', { class: 'etiket', style: { color: 'var(--safran)' } }, 'Kazanan'), kazananAd, h('span', { class: 'kucuk soluk' }, `${kazandigi} eşleşme kazandı · toplam ${kazananOy} oy`)),
     ),
     ozet,
     h('a', { class: 'btn btn-ikincil', href: '#/agac' }, ikon('agac', 20), 'Turnuva ağacı'),
-    h('div', { class: 'yigin itele' }, sifirla, h('p', { class: 'kucuk soluk ortada' }, 'Eserler ve katılımcılar kalır; oylar ve sonuçlar silinir.')),
+    h('div', { class: 'yigin itele' }, sifirla, h('p', { class: 'kucuk soluk ortada' }, 'Eserler ve katılımcılar kalır; ağaç ve sonuçlar sıfırlanır.')),
   );
   ciz();
   return {

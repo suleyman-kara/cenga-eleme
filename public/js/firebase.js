@@ -1,7 +1,8 @@
-// Firebase bağlantısı. Yayında yapılandırma Firebase Hosting'in /__/firebase/init.json
+// Firebase bağlantısı. SDK public/vendor/firebase altından yüklenir (scripts/vendor-firebase.mjs).
+// Yayında yapılandırma Firebase Hosting'in /__/firebase/init.json
 // adresinden otomatik gelir; yerelde (localhost) emülatörlere bağlanılır.
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
+import { initializeApp } from '../vendor/firebase/firebase-app.js';
 import {
   initializeAuth,
   indexedDBLocalPersistence,
@@ -12,7 +13,7 @@ import {
   signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
-} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+} from '../vendor/firebase/firebase-auth.js';
 import {
   initializeFirestore,
   connectFirestoreEmulator,
@@ -32,7 +33,7 @@ import {
   increment,
   deleteField,
   getCountFromServer,
-} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
+} from '../vendor/firebase/firebase-firestore.js';
 
 export const emulator = ['localhost', '127.0.0.1'].includes(location.hostname);
 

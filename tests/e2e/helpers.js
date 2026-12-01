@@ -1,6 +1,6 @@
 // Uçtan uca testler için ortak yardımcılar.
-// Firebase SDK'sı CDN yerine node_modules'tan verilir; yazı tipi istekleri kesilir.
-// Böylece testler internet olmadan, emülatörlere karşı çalışır.
+// Uygulama SDK'yı ve yazı tiplerini kendi alan adından yükler; testler internet olmadan,
+// emülatörlere karşı çalışır. Dışarıya giden istekler (olursa) kesilir.
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
@@ -20,7 +20,9 @@ export const FIRESTORE = `http://${process.env.FIRESTORE_EMULATOR_HOST || '127.0
 export const PROJE = 'demo-cenga';
 
 const kurallar = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
-export const ADMIN_EPOSTA = /function adminEmail\(\)\s*\{\s*return '([^']+)'/.exec(kurallar)[1];
+/** Kurallardaki adminUid() değeri; test yönetici hesabı bu kimlikle açılır. */
+export const ADMIN_UID = /function adminUid\(\)\s*\{\s*return '([^']+)'/.exec(kurallar)[1];
+export const ADMIN_EPOSTA = 'yonetici@test.local';
 export const ADMIN_SIFRE = 'test-sifresi-123';
 
 export async function emulatorleriTemizle() {
@@ -28,13 +30,39 @@ export async function emulatorleriTemizle() {
   await fetch(`${AUTH}/emulator/v1/projects/${PROJE}/accounts`, { method: 'DELETE' });
 }
 
-export async function yoneticiHesabiAc(eposta = ADMIN_EPOSTA, sifre = ADMIN_SIFRE) {
-  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-anahtar`, {
+/** Yönetici hesabını kurallardaki UID ile açar (emülatörün yönetici API'si). */
+export async function yoneticiHesabiAc(eposta = ADMIN_EPOSTA, sifre = ADMIN_SIFRE, uid = ADMIN_UID) {
+  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJE}/accounts`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: eposta, password: sifre, returnSecureToken: true }),
+    headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+    body: JSON.stringify({ localId: uid, email: eposta, password: sifre }),
   });
   if (!r.ok) throw new Error(`Yönetici hesabı açılamadı: ${await r.text()}`);
+}
+
+/** Katılımcıyı onaylar (yönetici onayının yerine geçer; REST + emülatör sahibi yetkisi). */
+export async function katilimciOnayla(uid, deger = true) {
+  const url = `${FIRESTORE}/v1/projects/${PROJE}/databases/(default)/documents/participants/${uid}?updateMask.fieldPaths=approved`;
+  const r = await fetch(url, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+    body: JSON.stringify({ fields: { approved: { booleanValue: deger } } }),
+  });
+  if (!r.ok) throw new Error(`Onaylanamadı: ${await r.text()}`);
+}
+
+/** Sayfadaki oturumun kullanıcı kimliği (katıldıktan sonra). */
+export async function sayfaUid(sayfa) {
+  return sayfa.evaluate(async () => (await import('/js/firebase.js')).auth.currentUser?.uid || null);
+}
+
+/** Katılmış ama onay bekleyen tüm katılımcıları onaylar. */
+export async function bekleyenleriOnayla() {
+  const r = await fetch(`${FIRESTORE}/v1/projects/${PROJE}/databases/(default)/documents/participants?pageSize=300`, { headers: { authorization: 'Bearer owner' } });
+  const j = await r.json();
+  for (const d of j.documents || []) {
+    if (!('approved' in (d.fields || {}))) await katilimciOnayla(d.name.split('/').pop());
+  }
 }
 
 const SDK = new URL('../../node_modules/firebase/', import.meta.url);
@@ -53,6 +81,8 @@ export async function telefon(tarayici, { genislik = 390, yukseklik = 844 } = {}
     await route.fulfill({ status: 200, contentType: 'text/javascript', body: readFileSync(new URL(dosya, SDK)) });
   });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  // WebChannel bağlantı yoklaması (internet yok): sessizce boş görsel ver.
+  await ctx.route(/www\.google\.com\/images\//, (route) => route.fulfill({ status: 204, body: '' }));
   const sayfa = await ctx.newPage();
   const hatalar = [];
   sayfa.on('pageerror', (e) => hatalar.push(`pageerror: ${e.message}`));

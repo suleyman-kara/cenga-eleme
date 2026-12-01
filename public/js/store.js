@@ -3,18 +3,49 @@
 import { db, doc, getDoc, getDocs, collection } from './firebase.js';
 import { gecerliGorsel } from './images.js';
 
-const tamBoy = new Map();
+// ───── Tam boy görseller: sıralı indirme (aynı anda en fazla 3), başarısızlar önbelleğe girmez ─────
 
-/** Eserin tam boy görseli (aynı anda tek istek). */
-export function eserGorseli(id) {
+const tamBoy = new Map(); // id → Promise<string>
+const kuyruk = [];
+let calisan = 0;
+const ES_ZAMANLI = 3;
+
+function siradakiniCalistir() {
+  while (calisan < ES_ZAMANLI && kuyruk.length) {
+    const is = kuyruk.shift();
+    calisan++;
+    is().finally(() => {
+      calisan--;
+      siradakiniCalistir();
+    });
+  }
+}
+
+function kuyrugaEkle(fn, oncelikli) {
+  return new Promise((coz, reddet) => {
+    const is = () => fn().then(coz, reddet);
+    if (oncelikli) kuyruk.unshift(is);
+    else kuyruk.push(is);
+    siradakiniCalistir();
+  });
+}
+
+/** Eserin tam boy görseli. Ekrandaki eserler için `oncelikli` ile sıranın önüne geçer. */
+export function eserGorseli(id, oncelikli = true) {
   if (!id) return Promise.resolve(null);
   if (!tamBoy.has(id)) {
-    const soz = getDoc(doc(db, 'paintings', id))
-      .then((s) => (s.exists() ? gecerliGorsel(s.get('image')) : null))
-      .catch((e) => {
-        tamBoy.delete(id);
-        throw e;
-      });
+    const soz = kuyrugaEkle(
+      () =>
+        getDoc(doc(db, 'paintings', id)).then((s) => {
+          const v = s.exists() ? gecerliGorsel(s.get('image')) : null;
+          if (!v) throw new Error('gorsel-yok');
+          return v;
+        }),
+      oncelikli,
+    ).catch((e) => {
+      tamBoy.delete(id);
+      throw e;
+    });
     tamBoy.set(id, soz);
   }
   return tamBoy.get(id);
@@ -22,32 +53,44 @@ export function eserGorseli(id) {
 
 /** Arka planda indir; hata yutulur. */
 export function onYukle(...idler) {
-  for (const id of idler) if (id) eserGorseli(id).catch(() => {});
+  for (const id of idler) if (id && !tamBoy.has(id)) eserGorseli(id, false).catch(() => {});
 }
 
-let kucukler = new Map();
-let kucukSozu = null;
+// ───── Küçük resimler (turnuva ağacı, yönetici listeleri) ─────
 
-/** Tüm küçük resimler: id → veri adresi. Eksik varsa yeniden çeker. */
-export async function kucukResimler(gerekenler = []) {
-  const eksik = gerekenler.some((id) => id && !kucukler.has(id));
-  if (!kucukSozu || eksik) {
-    kucukSozu = getDocs(collection(db, 'thumbs'))
-      .then((q) => {
-        const yeni = new Map();
-        q.forEach((d) => {
-          const v = gecerliGorsel(d.get('thumb'));
-          if (v) yeni.set(d.id, v);
-        });
-        kucukler = yeni;
-        return kucukler;
+const kucukler = new Map(); // id → veri adresi
+const kucukBekleyen = new Map(); // id → Promise
+
+function kucukGetir(id) {
+  if (kucukler.has(id)) return Promise.resolve(kucukler.get(id));
+  if (!kucukBekleyen.has(id)) {
+    const soz = getDoc(doc(db, 'thumbs', id))
+      .then((s) => {
+        const v = s.exists() ? gecerliGorsel(s.get('thumb')) : null;
+        if (v) kucukler.set(id, v);
+        return v;
       })
-      .catch((e) => {
-        kucukSozu = null;
-        throw e;
-      });
+      .finally(() => kucukBekleyen.delete(id));
+    kucukBekleyen.set(id, soz);
   }
-  return kucukSozu;
+  return kucukBekleyen.get(id);
+}
+
+/** Verilen kimliklerin küçük resimleri (id → veri adresi). Eksikleri tek tek okur. */
+export async function kucukResimler(idler = []) {
+  const benzersiz = [...new Set(idler.filter(Boolean))];
+  await Promise.allSettled(benzersiz.map(kucukGetir));
+  return kucukler;
+}
+
+/** Yönetici: tüm küçük resimleri tek sorguyla okur (listeleme yalnızca yöneticiye açık). */
+export async function tumKucukResimler() {
+  const q = await getDocs(collection(db, 'thumbs'));
+  q.forEach((d) => {
+    const v = gecerliGorsel(d.get('thumb'));
+    if (v) kucukler.set(d.id, v);
+  });
+  return kucukler;
 }
 
 export function kucukEkle(id, veri) {
@@ -59,7 +102,7 @@ export function kucukSil(id) {
   tamBoy.delete(id);
 }
 
-// ───── Oy kaydı (yalnızca bu cihazda, ekranı yenileyince de hatırlansın diye) ─────
+// ───── Oy kaydı (yalnızca sunucunun kabul ettiği oylar; yenileyince de hatırlansın diye) ─────
 
 const ANAHTAR = 'cenga-oylar';
 let oylar = {};
@@ -83,6 +126,23 @@ export function oyYaz(matchKey, secim) {
   } catch {
     /* gizli sekme vb. */
   }
+}
+
+/** Yerel kayıt yoksa sunucudaki kendi oyunu okur (kurallar kişinin kendi oyunu okumasına izin verir). */
+export async function sunucudakiOyum(matchKey, uid) {
+  const yerel = oyum(matchKey);
+  if (yerel || !uid || !matchKey) return yerel;
+  try {
+    const s = await getDoc(doc(db, 'matches', matchKey, 'votes', uid));
+    const c = s.exists() ? s.get('choice') : null;
+    if (c === 'a' || c === 'b') {
+      oyYaz(matchKey, c);
+      return c;
+    }
+  } catch {
+    /* çevrimdışı: bilinmiyor */
+  }
+  return null;
 }
 
 export function yerelOku(anahtar, varsayilan = null) {

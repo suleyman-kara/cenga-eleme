@@ -61,10 +61,19 @@ test('tam turnuva akışı: 3 eser, 3 katılımcı', { skip: !pw && 'Playwright 
     await t.sayfa.getByLabel('Adın').fill(ad);
     await t.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
     await t.sayfa.getByRole('heading', { name: 'Turnuva birazdan başlıyor' }).waitFor({ timeout: 15_000 });
+    await t.sayfa.getByText('Onay bekleniyor').waitFor();
     kisiler.push(t);
   }
   // Katılımcılar boyayan adlarını göremez
   for (const t of kisiler) assert.equal(await t.sayfa.getByText('Zeynep K.').count(), 0);
+
+  // Yönetici bekleyenleri onaylar (onaysız kişi oy veremez)
+  await y.goto(`${KOK}/?hizli#/yonetim/katilimcilar`);
+  await y.getByText('Onay bekleyenler (3)').waitFor({ timeout: 15_000 });
+  await y.getByRole('button', { name: 'Hepsini onayla' }).click();
+  await y.getByText('3 kişi onaylandı.').waitFor({ timeout: 15_000 });
+  await y.getByText('Onaylananlar (3)').waitFor();
+  for (const t of kisiler) await t.sayfa.getByText('Onaylandın').waitFor({ timeout: 15_000 });
 
   // Başlat
   await y.goto(`${KOK}/?hizli#/yonetim/baslat`);

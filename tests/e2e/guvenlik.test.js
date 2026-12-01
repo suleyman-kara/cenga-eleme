@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, doc, setDoc, getDocs, collection, setLogLevel } from 'firebase/firestore';
-import { playwrightYukle, KOK, AUTH, FIRESTORE, PROJE, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, telefon } from './helpers.js';
+import { playwrightYukle, KOK, AUTH, FIRESTORE, PROJE, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, katilimciOnayla, telefon } from './helpers.js';
 
 setLogLevel('silent');
 
@@ -160,10 +160,12 @@ test('yönetici hesabı açıkken aynı e-postayla (büyük harfle de) ikinci he
 test('[BULGU] tek saldırgan genel API anahtarıyla 25 anonim hesap açıp 25 oy kullanamaz', async () => {
   await emulatorleriTemizle();
   await oylamaDurumu();
-  // İki gerçek katılımcı A'ya oy verir.
+  // İki gerçek katılımcı (yönetici onaylamış) A'ya oy verir.
   for (const ad of ['Ayşe', 'Burak']) {
     const h = await anonimHesap();
     assert.ok(await olustur(h.jeton, `participants/${h.uid}`, { name: ad }, 'joinedAt'));
+    assert.equal(await olustur(h.jeton, `matches/run1-0/votes/${h.uid}`, { choice: 'a' }, 'at'), false, 'onaysız katılımcı oy verdi');
+    await katilimciOnayla(h.uid);
     assert.ok(await olustur(h.jeton, `matches/run1-0/votes/${h.uid}`, { choice: 'a' }, 'at'));
   }
   // Saldırgan: tarayıcısız bir betikle 25 hesap, 25 katılım, 25 B oyu.
@@ -224,7 +226,7 @@ test('katılımcı adındaki HTML metin olarak basılır (lobi ve yönetici ekra
     return {
       boyayanlar: await dene(() => f.getDocs(f.collection(f.db, 'artists'))),
       durum: await dene(() => f.setDoc(f.doc(f.db, 'state', 'current'), { status: 'finished', winner: { pid: 'x', name: 'x' } })),
-      cikar: await dene(() => f.updateDoc(f.doc(f.db, 'participants', f.auth.currentUser.uid), { banned: false })),
+      cikar: await dene(() => f.updateDoc(f.doc(f.db, 'participants', f.auth.currentUser.uid), { approved: true })),
     };
   });
   assert.deepEqual(denemeler, { boyayanlar: 'permission-denied', durum: 'permission-denied', cikar: 'permission-denied' });

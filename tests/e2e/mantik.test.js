@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { playwrightYukle, KOK, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, telefon, bekle } from './helpers.js';
+import { playwrightYukle, KOK, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, katilimciOnayla, telefon, bekle } from './helpers.js';
 import { baslangicDurumu, kapanisDurumu, ilerlemeDurumu } from '../../public/js/bracket.js';
 
 const pw = playwrightYukle();
@@ -88,8 +88,7 @@ async function oturumHazir(t) {
 async function yoneticiGir(t, rota = '#/yonetim') {
   await t.sayfa.goto(`${KOK}/?hizli${rota}`);
   await t.sayfa.getByLabel('E-posta').waitFor({ timeout: 15_000 });
-  // Otomatik anonim girişin bitmesini bekle; yoksa aşağıdaki "anonim giriş yarışı" hatasına takılır.
-  await oturumHazir(t);
+  // Yönetim rotasında anonim oturum açılmaz; giriş formu hemen kullanılabilir.
   await t.sayfa.getByLabel('E-posta').fill(ADMIN_EPOSTA);
   await t.sayfa.getByLabel('Şifre', { exact: true }).fill(ADMIN_SIFRE);
   await t.sayfa.getByRole('button', { name: 'Giriş yap' }).click();
@@ -101,7 +100,10 @@ async function katil(t, ad) {
   await t.sayfa.getByLabel('Adın').fill(ad);
   await t.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
   await t.sayfa.getByLabel('Adın').waitFor({ state: 'detached', timeout: 15_000 });
-  return t.sayfa.evaluate(async () => (await import('/js/firebase.js')).auth.currentUser.uid);
+  const uid = await t.sayfa.evaluate(async () => (await import('/js/firebase.js')).auth.currentUser.uid);
+  // Yönetici onayı (yalnızca onaylılar oy verebilir).
+  await katilimciOnayla(uid);
+  return uid;
 }
 
 const oyButonu = (t, harf) => t.sayfa.locator(`button[aria-label="${harf} eserine oy ver"]:not([disabled])`);
@@ -212,25 +214,24 @@ test('katılım kapalıyken yeni gelen katılamaz; katılmış kişi sayfayı ye
 
 // ───────────────────────── Bulgular (hata varken başarısız olur) ─────────────────────────
 
-test('saat eşitleme: bağlantı kurulurken bekleyen yazma, saat farkını 1 sn toleranstan fazla saptırmamalı', { ...atla, timeout: 60_000 }, async () => {
+test('saat eşitleme: ilk saat istekleri 4 sn takılsa da (zayıf ağ) ölçülen fark 1 sn toleransı aşmamalı', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const k = await telefon(tarayici);
   try {
-    // Telefonun yazma kanalı ilk 4 sn kurulamıyor (zayıf ağ / uykudan dönüş). Okumalar çalışıyor.
-    let engel = true;
-    await k.ctx.route(/\/google\.firestore\.v1\.Firestore\/Write\/channel/, (r) => (engel ? r.abort() : r.continue()));
+    // Saat, /saat.txt yanıtlarının Date başlığından ölçülür. İlk iki istek 4 sn gecikiyor.
+    let n = 0;
+    await k.ctx.route(/\/saat\.txt/, async (r) => {
+      if (n++ < 2) await bekle(4000);
+      await r.continue();
+    });
     await k.sayfa.goto(`${KOK}/?hizli`);
     await k.sayfa.getByLabel('Adın').waitFor({ timeout: 15_000 });
-    await bekle(4000);
-    engel = false;
-    const uid = await k.sayfa.evaluate(async () => (await import('/js/firebase.js')).auth.currentUser.uid);
     const son = Date.now() + 30_000;
-    while (!(await yonetimle(async (db) => (await getDoc(doc(db, 'clocks', uid))).exists()))) {
-      if (Date.now() > son) throw new Error('saat belgesi yazılmadı');
+    while (!(await k.sayfa.evaluate(async () => (await import('/js/clock.js')).saatOlculduMu()))) {
+      if (Date.now() > son) throw new Error('saat ölçülemedi');
       await bekle(200);
     }
-    await bekle(1500);
     // Tarayıcı, emülatör ve test aynı makinede: gerçek saat farkı ~0 ms.
     const fark = await k.sayfa.evaluate(async () => (await import('/js/clock.js')).saatFarki());
     assert.ok(Math.abs(fark) < 1000, `ölçülen saat farkı ${Math.round(fark)} ms (gerçek ~0 ms)`);
@@ -361,7 +362,7 @@ test('ağaç ekranındaki katılımcı, oylama başlayınca oylamaya yönlendiri
   }
 });
 
-test('"Yeni turnuva için sıfırla" oyları da silmeli (ekrandaki metin: "oylar ve sonuçlar silinir")', { ...atla, timeout: 60_000 }, async () => {
+test('"Yeni turnuva için sıfırla": ekran metni doğru söyler; eski oylar yeni turnuvaya karışmaz', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const y = await telefon(tarayici);
@@ -385,14 +386,18 @@ test('"Yeni turnuva için sıfırla" oyları da silmeli (ekrandaki metin: "oylar
       });
     });
     await yoneticiGir(y);
-    await y.sayfa.getByText('Eserler ve katılımcılar kalır; oylar ve sonuçlar silinir.').waitFor({ timeout: 20_000 });
+    await y.sayfa.getByText('Eserler ve katılımcılar kalır; ağaç ve sonuçlar sıfırlanır.').waitFor({ timeout: 20_000 });
     const sifirla = y.sayfa.getByRole('button', { name: /Yeni turnuva için sıfırla/ });
     await sifirla.click();
     await y.sayfa.getByRole('button', { name: /Emin misin/ }).click();
     await y.sayfa.getByText('Turnuva sıfırlandı.').waitFor({ timeout: 10_000 });
-    assert.equal((await durumOku()).status, 'lobby');
-    const kalan = await yonetimle(async (db) => (await getDocs(collection(db, 'matches', 'runF-0', 'votes'))).size);
-    assert.equal(kalan, 0, `sıfırlamadan sonra ${kalan} oy belgesi duruyor`);
+    const d = await durumOku();
+    assert.equal(d.status, 'lobby');
+    assert.equal(d.runId, null);
+    assert.equal(d.bracket, null);
+    // Eski oy belgesi eski runId'nin anahtarı altında kalır; yeni turnuva yeni runId ile başlayacağı için okunmaz.
+    const yeni = baslangicDurumu(['p1', 'p2'], 'runG', HIZLI, () => 0.5);
+    assert.notEqual(yeni.matchKey, 'runF-0');
   } finally {
     await kapatHepsi(y);
   }

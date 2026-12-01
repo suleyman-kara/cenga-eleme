@@ -8,7 +8,6 @@ import {
   onAuthStateChanged,
   signInAnonymously,
   doc,
-  getDoc,
   setDoc,
   onSnapshot,
   serverTimestamp,
@@ -16,9 +15,9 @@ import {
 } from './firebase.js';
 import { saatEsitle } from './clock.js';
 import { uyanikTut } from './wake.js';
-import { h, temizle } from './ui.js';
+import { h, temizle, bildir } from './ui.js';
 import { baslangicDurumu, VARSAYILAN_SURELER } from './bracket.js';
-import { hostDurum, hostBaslat, hostDurdur } from './host.js';
+import { hostDurum, hostBaslat, hostDurdur, hostOnaylilar } from './host.js';
 import * as K from './participant.js';
 import * as Y from './admin.js';
 
@@ -40,6 +39,9 @@ const SURELER =
     ? { introMs: 1500, voteMs: 5000, resultMs: 2000 }
     : VARSAYILAN_SURELER;
 
+const durumRef = () => doc(db, 'state', 'current');
+const SIFIRLANMIS = { status: 'lobby', runId: null, bracket: null, cur: null, matchKey: null, phase: null, phaseAt: null, paused: false, winner: null, startedAt: null, finishedAt: null };
+
 // ───────── Eylemler ─────────
 
 const eylem = {
@@ -51,19 +53,22 @@ const eylem = {
   async baslat(idler) {
     const runId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
     const yeni = baslangicDurumu(idler, runId, SURELER);
-    const ref = doc(db, 'state', 'current');
     await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
+      const snap = await tx.get(durumRef());
       if (snap.exists() && snap.get('status') === 'running') throw new Error('Turnuva zaten sürüyor.');
-      tx.set(ref, { ...yeni, paintingCount: idler.length, phaseAt: serverTimestamp(), startedAt: serverTimestamp(), finishedAt: null }, { merge: true });
+      tx.set(durumRef(), { ...yeni, paintingCount: idler.length, phaseAt: serverTimestamp(), startedAt: serverTimestamp(), finishedAt: null }, { merge: true });
     });
   },
-  async sifirla() {
-    await setDoc(
-      doc(db, 'state', 'current'),
-      { status: 'lobby', runId: null, bracket: null, cur: null, matchKey: null, phase: null, phaseAt: null, paused: false, winner: null, startedAt: null, finishedAt: null },
-      { merge: true },
-    );
+  /** Yalnızca ekranda görülen turnuvayı sıfırlar; başka telefondan yeni bir turnuva başlatılmışsa dokunmaz. */
+  async sifirla(beklenenRunId) {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(durumRef());
+      if (!snap.exists()) return;
+      if ((snap.get('runId') || null) !== (beklenenRunId || null)) {
+        throw new Error('Bu arada başka bir turnuva başlatılmış; sıfırlanmadı.');
+      }
+      tx.set(durumRef(), SIFIRLANMIS, { merge: true });
+    });
   },
 };
 
@@ -74,21 +79,24 @@ function rotaOku() {
   return ham.startsWith('/') ? ham : `/${ham}`;
 }
 
+const yonetimRotasi = () => c.rota.startsWith('/yonetim');
+
 function gorunumSec() {
   const r = c.rota;
   const s = c.oyun;
-  if (c.hata) return ['hata', K.hataEkrani, 'sahne'];
+  if (c.hata && s === undefined) return ['hata', K.hataEkrani, yonetimRotasi() ? 'atolye' : 'sahne'];
 
-  if (r.startsWith('/yonetim')) {
-    if (c.user === undefined || (c.user && !c.user.isAnonymous && !c.yoneticiKontrol)) return ['yukleniyor', K.yukleniyorEkrani, 'atolye'];
+  if (yonetimRotasi()) {
+    if (c.user === undefined) return ['yukleniyor', K.yukleniyorEkrani, 'atolye'];
     if (!c.user || c.user.isAnonymous) return ['giris', Y.girisEkrani, 'atolye'];
+    if (!c.yoneticiKontrol) return ['yukleniyor', K.yukleniyorEkrani, 'atolye'];
     if (!c.yonetici) return ['yetkisiz', Y.yetkisizEkrani, 'atolye'];
-    if (s === undefined || Y.yon.sanatcilar === null) return ['yukleniyor', K.yukleniyorEkrani, 'atolye'];
+    if (s === undefined || Y.yon.sanatcilar === null || Y.yon.katilimcilar === null) return ['yukleniyor', K.yukleniyorEkrani, 'atolye'];
     if (r === '/yonetim/ekle') return ['ekle', Y.ekleEkrani, 'atolye'];
     if (r === '/yonetim/eserler') return ['eserler', Y.eserlerEkrani, 'atolye'];
     if (r === '/yonetim/katilimcilar') return ['katilimcilar', Y.katilimcilarEkrani, 'atolye'];
     if (r === '/yonetim/baslat') return ['baslat', Y.baslatEkrani, 'atolye'];
-    if (s?.status === 'running' && s.bracket) return ['canli', Y.canliEkrani, 'atolye'];
+    if (s?.status === 'running' && s.bracket) return [`canli:${s.runId}`, Y.canliEkrani, 'atolye'];
     if (s?.status === 'finished') return [`bitti:${s.runId}`, Y.bittiEkrani, 'atolye'];
     return ['panel', Y.panelEkrani, 'atolye'];
   }
@@ -97,10 +105,10 @@ function gorunumSec() {
   if (r === '/agac') return ['agac', K.agacEkrani, 'sahne'];
   if (s?.status === 'finished' && s.winner) return [`kazanan:${s.runId}`, K.kazananEkrani, 'sahne'];
   if (!c.ben) return ['katil', K.katilEkrani, 'sahne'];
-  if (c.ben.banned) return ['cikarildi', K.cikarildiEkrani, 'sahne'];
+  if (c.ben.approved === false) return ['cikarildi', K.cikarildiEkrani, 'sahne'];
   if (!s || s.status !== 'running' || !s.bracket || s.cur === null || s.cur === undefined) return ['lobi', K.lobiEkrani, 'sahne'];
   if (s.phase === 'intro') return [`tur:${s.matchKey}`, K.turEkrani, 'sahne'];
-  if (s.phase === 'voting') return [`oy:${s.matchKey}`, K.oylamaEkrani, 'sahne'];
+  if (s.phase === 'voting' || s.phase === 'closing') return [`oy:${s.matchKey}`, K.oylamaEkrani, 'sahne'];
   if (s.phase === 'result') return [`sonuc:${s.matchKey}`, K.sonucEkrani, 'sahne'];
   return ['lobi', K.lobiEkrani, 'sahne'];
 }
@@ -121,6 +129,7 @@ function ciz() {
 }
 
 function cizHemen() {
+  agactanDon();
   const [anahtar, fabrika, tema] = gorunumSec();
   document.body.dataset.theme = tema;
   if (anahtar !== aktifAnahtar) {
@@ -131,13 +140,28 @@ function cizHemen() {
     }
     temizle(kok);
     aktifAnahtar = anahtar;
-    const odak = document.activeElement;
     aktif = fabrika(kok, c, eylem) || {};
-    if (odak && !kok.contains(odak)) window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   } else {
     aktif?.guncelle?.(c);
   }
-  uyanikTut((c.oyun?.status === 'running' && (c.ben || c.yonetici)) || false);
+  const s = c.oyun;
+  const katilimciBekliyor = !!c.ben && c.ben.approved !== false && s?.status !== 'finished';
+  uyanikTut(katilimciBekliyor || (c.yonetici && s?.status === 'running'));
+}
+
+/** Ağaç ekranındaki katılımcıyı yeni oylama başlayınca oylamaya geri götürür. */
+let sonOylama = null;
+function agactanDon() {
+  const s = c.oyun;
+  if (s?.status !== 'running' || s.phase !== 'voting') return;
+  if (s.matchKey === sonOylama) return;
+  sonOylama = s.matchKey;
+  if (c.rota === '/agac' && c.ben && c.ben.approved === true) {
+    history.replaceState(null, '', '#/');
+    c.rota = '/';
+    bildir('Oylama başladı!');
+  }
 }
 
 setInterval(() => {
@@ -150,49 +174,77 @@ setInterval(() => {
 
 window.addEventListener('hashchange', () => {
   c.rota = rotaOku();
+  if (!yonetimRotasi() && c.user === null) anonimGir();
   ciz();
 });
 
 // ───────── Bağlantı şeridi ─────────
+// Tarayıcı çevrimdışıysa hemen; Wi-Fi bağlı ama Firestore'a ulaşılamıyorsa birkaç saniye sonra gösterilir.
 
 const serit = h('div', { class: 'baglanti-serit', role: 'status', hidden: true }, 'Bağlantı yok. Yeniden bağlanıyor…');
 document.body.append(serit);
-function baglantiGuncelle(cevrimdisi) {
-  serit.hidden = !cevrimdisi;
+let onbellekten = false;
+let seritZamani = null;
+function seritGuncelle() {
+  const kopuk = !navigator.onLine || onbellekten;
+  if (!kopuk) {
+    clearTimeout(seritZamani);
+    seritZamani = null;
+    serit.hidden = true;
+    return;
+  }
+  if (!navigator.onLine) {
+    serit.hidden = false;
+    return;
+  }
+  if (!seritZamani && serit.hidden) {
+    seritZamani = setTimeout(() => {
+      seritZamani = null;
+      if (onbellekten || !navigator.onLine) serit.hidden = false;
+    }, 3500);
+  }
 }
-window.addEventListener('online', () => baglantiGuncelle(false));
-window.addEventListener('offline', () => baglantiGuncelle(true));
+window.addEventListener('online', seritGuncelle);
+window.addEventListener('offline', seritGuncelle);
 
 // ───────── Dinleyiciler ─────────
 
 let durumDinleyici = null;
+let durumYenidenZamani = null;
 let benDinleyici = null;
 
 function durumuDinle() {
   if (durumDinleyici) return;
   durumDinleyici = onSnapshot(
-    doc(db, 'state', 'current'),
+    durumRef(),
     { includeMetadataChanges: true },
     (snap) => {
       const veri = snap.exists() ? snap.data({ serverTimestamps: 'estimate' }) : null;
       c.oyun = veri;
+      c.hata = null;
+      onbellekten = snap.metadata.fromCache;
+      seritGuncelle();
       hostDurum(veri, snap.metadata.hasPendingWrites);
-      baglantiGuncelle(snap.metadata.fromCache && !navigator.onLine);
       ciz();
     },
     (e) => {
       console.error('Durum okunamadı', e);
-      if (e?.code === 'permission-denied') {
-        durumDinleyici = null;
-        return;
+      durumDinleyici = null;
+      if (c.oyun === undefined && e?.code !== 'permission-denied') {
+        c.hata = 'baglanti';
+        ciz();
       }
-      c.hata = 'baglanti';
-      ciz();
+      // Kimlik yenilenirken ya da bağlantı dönünce kendiliğinden yeniden dene.
+      clearTimeout(durumYenidenZamani);
+      durumYenidenZamani = setTimeout(() => {
+        if (c.user) durumuDinle();
+      }, 2000);
     },
   );
 }
 
 function durumuBirak() {
+  clearTimeout(durumYenidenZamani);
   durumDinleyici?.();
   durumDinleyici = null;
 }
@@ -213,22 +265,66 @@ function beniDinle(uid) {
     },
     (e) => {
       console.warn('Katılımcı belgesi okunamadı', e);
-      c.ben = null;
+      if (c.ben === undefined) c.ben = null;
       ciz();
     },
   );
 }
 
-async function yoneticiMi() {
-  try {
-    await getDoc(doc(db, 'artists', '__yetki'));
-    return true;
-  } catch (e) {
-    return false;
-  }
+/**
+ * Yönetici mi? Yönetici-yalnız bir belgeyi canlı dinler: sunucu "izin yok" derse hayır, sunucudan
+ * (önbellekten değil) bir yanıt gelirse evet. Bağlantı yokken bekler; bağlantı gelince hemen yanıtlanır.
+ */
+function yoneticiMi(uid) {
+  return new Promise((coz) => {
+    let bitti = false;
+    const sonlandir = (deger) => {
+      if (bitti) return;
+      bitti = true;
+      try {
+        dur();
+      } catch {
+        /* zaten kapandı */
+      }
+      coz(deger);
+    };
+    const dur = onSnapshot(
+      doc(db, 'artists', '__yetki'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (auth.currentUser?.uid !== uid) return sonlandir(false);
+        if (!snap.metadata.fromCache) sonlandir(true);
+      },
+      (e) => {
+        if (e?.code === 'permission-denied' || auth.currentUser?.uid !== uid) return sonlandir(false);
+        // Beklenmeyen hata: kısa süre sonra yeniden dene.
+        bitti = true;
+        setTimeout(() => yoneticiMi(uid).then(coz), 2000);
+      },
+    );
+  });
 }
 
+let anonimDeneniyor = false;
+async function anonimGir() {
+  if (anonimDeneniyor || auth.currentUser || yonetimRotasi()) return;
+  anonimDeneniyor = true;
+  try {
+    await signInAnonymously(auth);
+  } catch (e) {
+    console.error('Anonim giriş başarısız', e);
+    setTimeout(() => {
+      anonimDeneniyor = false;
+      anonimGir();
+    }, 3000);
+    return;
+  }
+  anonimDeneniyor = false;
+}
+
+let oturumSayaci = 0;
 async function kullaniciDegisti(user) {
+  const oturum = ++oturumSayaci;
   c.user = user;
   c.yonetici = false;
   c.yoneticiKontrol = false;
@@ -238,22 +334,19 @@ async function kullaniciDegisti(user) {
   if (!user) {
     c.ben = undefined;
     ciz();
-    try {
-      await signInAnonymously(auth);
-    } catch (e) {
-      console.error('Anonim giriş başarısız', e);
-      c.hata = 'baglanti';
-      ciz();
-    }
+    // Yönetici giriş ekranındayken anonim oturum açma: giriş yarışını önler.
+    anonimGir();
     return;
   }
   beniDinle(user.uid);
   durumuDinle();
-  saatEsitle(user.uid, true);
+  ciz();
   if (!user.isAnonymous) {
-    c.yonetici = await yoneticiMi();
+    const yonetici = await yoneticiMi(user.uid);
+    if (oturum !== oturumSayaci) return;
+    c.yonetici = yonetici;
     c.yoneticiKontrol = true;
-    if (c.yonetici && auth.currentUser?.uid === user.uid) {
+    if (yonetici) {
       Y.yoneticiVerisiniDinle(ciz);
       hostBaslat();
     }
@@ -261,16 +354,25 @@ async function kullaniciDegisti(user) {
   ciz();
 }
 
-// Arada bir saati yeniden eşitle (telefon uykudan dönünce vb.).
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && c.user) saatEsitle(c.user.uid);
+hostOnaylilar(() => {
+  const liste = Y.yon.katilimcilar;
+  return liste ? new Set(liste.filter((k) => k.approved === true).map((k) => k.id)) : null;
 });
+
+// Saat: açılışta, ekran geri gelince ve turnuva sürerken birkaç dakikada bir eşitlenir.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') saatEsitle();
+});
+setInterval(() => {
+  if (document.visibilityState === 'visible') saatEsitle();
+}, 60 * 1000);
 
 // ───────── Başlat ─────────
 
 async function basla() {
   c.rota = rotaOku();
   ciz();
+  saatEsitle(true);
   try {
     await firebaseBaslat();
   } catch (e) {
@@ -281,7 +383,7 @@ async function basla() {
   }
   window.__cengaHazir = true;
   onAuthStateChanged(auth, (u) => {
-    kullaniciDegisti(u).catch((e) => console.error(e));
+    kullaniciDegisti(u ?? null).catch((e) => console.error(e));
   });
 }
 

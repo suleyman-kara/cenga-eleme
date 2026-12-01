@@ -34,7 +34,9 @@ import {
 setLogLevel('silent');
 
 const kurallar = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
-const ADMIN = /function adminEmail\(\)\s*\{\s*return '([^']+)'/.exec(kurallar)[1];
+// Yönetici kurallarda UID ile sabitlenir; e-posta yalnızca jetonda taşınan bir bilgidir.
+const ADMIN_UID = /function adminUid\(\)\s*\{\s*return '([^']+)'/.exec(kurallar)[1];
+const ADMIN = 'yonetici@test.local';
 const JPEG =
   'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
 
@@ -58,9 +60,9 @@ beforeEach(async () => {
 
 // ───────── Kimlikler ─────────
 
-// Gerçek yönetici: konsoldan açılmış e-posta/şifre hesabı.
+// Gerçek yönetici: konsoldan açılmış e-posta/şifre hesabı (UID'si kurallarda yazılı).
 const yonetici = () =>
-  env.authenticatedContext('yonetici', { email: ADMIN, email_verified: true, firebase: { sign_in_provider: 'password' } }).firestore();
+  env.authenticatedContext(ADMIN_UID, { email: ADMIN, email_verified: false, firebase: { sign_in_provider: 'password' } }).firestore();
 const kullanici = (uid = 'ayse') => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
 const misafir = () => env.unauthenticatedContext().firestore();
 const ozel = (uid, token) => env.authenticatedContext(uid, token).firestore();
@@ -89,7 +91,7 @@ async function durum(ekstra = {}) {
   );
 }
 
-async function katilimci(uid = 'ayse', ekstra = {}) {
+async function katilimci(uid = 'ayse', ekstra = { approved: true }) {
   await kur((db) => setDoc(doc(db, `participants/${uid}`), { name: `K ${uid}`.slice(0, 24), joinedAt: Timestamp.now(), ...ekstra }));
 }
 
@@ -126,7 +128,7 @@ test('[BULGU] istemciden kayıt olmuş, e-postası doğrulanmamış hesap yönet
   await katilimci('ayse');
   await reddedilmeli(setDoc(doc(saldirgan, 'state/current'), { status: 'finished', winner: { pid: 'e1', name: 'Saldırgan' } }), 'doğrulanmamış hesap durum belgesini yazdı');
   await reddedilmeli(getDocs(collection(saldirgan, 'artists')), 'doğrulanmamış hesap boyayan adlarını okudu');
-  await reddedilmeli(updateDoc(doc(saldirgan, 'participants/ayse'), { banned: true }), 'doğrulanmamış hesap katılımcı çıkardı');
+  await reddedilmeli(updateDoc(doc(saldirgan, 'participants/ayse'), { approved: false }), 'doğrulanmamış hesap katılımcı çıkardı');
 });
 
 test('yönetici olmayan hiçbir kimlik yönetici işlemi yapamaz (sağlayıcı, e-posta, büyük/küçük harf)', async () => {
@@ -154,26 +156,26 @@ test('yönetici olmayan hiçbir kimlik yönetici işlemi yapamaz (sağlayıcı, 
     await reddedilmeli(setDoc(doc(db, 'thumbs/e1'), { thumb: JPEG }), `${ad}: küçük resim değiştirdi`);
     await reddedilmeli(setDoc(doc(db, 'artists/e1'), { name: 'Sahte', createdAt: serverTimestamp() }), `${ad}: boyayan adı değiştirdi`);
     await reddedilmeli(getDoc(doc(db, 'artists/e1')), `${ad}: boyayan adını okudu`);
-    await reddedilmeli(updateDoc(doc(db, 'participants/ayse'), { banned: true }), `${ad}: katılımcı çıkardı`);
+    await reddedilmeli(updateDoc(doc(db, 'participants/ayse'), { approved: false }), `${ad}: katılımcı çıkardı`);
     await reddedilmeli(deleteDoc(doc(db, 'participants/ayse')), `${ad}: katılımcı sildi`);
   }
   // Gerçek yönetici aynı işlemleri yapabilir (kontrol).
   const y = yonetici();
   await assertSucceeds(updateDoc(doc(y, 'state/current'), { paused: true }));
   await assertSucceeds(getDoc(doc(y, 'artists/e1')));
-  await assertSucceeds(updateDoc(doc(y, 'participants/ayse'), { banned: true }));
+  await assertSucceeds(updateDoc(doc(y, 'participants/ayse'), { approved: false }));
 });
 
-test('katılımcı kendi belgesinde "banned" alanını kaldıramaz, değiştiremez, belgeyi silip yeniden oluşturamaz', async () => {
+test('katılımcı kendi belgesinde "approved" alanını değiştiremez (kendini onaylayamaz, çıkarılmışsa geri dönemez), belgeyi silip yeniden oluşturamaz', async () => {
   await durum({ status: 'lobby', phase: null, matchKey: null });
-  await katilimci('ayse', { banned: true });
+  await katilimci('ayse', { approved: false });
   const db = kullanici('ayse');
-  await reddedilmeli(updateDoc(doc(db, 'participants/ayse'), { banned: false }), 'çıkarılan kişi yasağını kaldırdı');
+  await reddedilmeli(updateDoc(doc(db, 'participants/ayse'), { approved: true }), 'çıkarılan kişi kendini yeniden onayladı');
   await reddedilmeli(setDoc(doc(db, 'participants/ayse'), { name: 'Ayşe', joinedAt: serverTimestamp() }), 'çıkarılan kişi belgesini üzerine yazdı');
   await reddedilmeli(deleteDoc(doc(db, 'participants/ayse')), 'çıkarılan kişi belgesini sildi');
-  // Yönetici "banned" alanına bool dışında değer yazamaz, başka alan değiştiremez.
-  await reddedilmeli(updateDoc(doc(yonetici(), 'participants/ayse'), { banned: 'hayir' }), 'banned alanına metin yazıldı');
-  await reddedilmeli(updateDoc(doc(yonetici(), 'participants/ayse'), { banned: false, name: 'X' }), 'yönetici katılımcı adını değiştirdi');
+  // Yönetici "approved" alanına bool dışında değer yazamaz, başka alan değiştiremez.
+  await reddedilmeli(updateDoc(doc(yonetici(), 'participants/ayse'), { approved: 'evet' }), 'approved alanına metin yazıldı');
+  await reddedilmeli(updateDoc(doc(yonetici(), 'participants/ayse'), { approved: true, name: 'X' }), 'yönetici katılımcı adını değiştirdi');
 });
 
 // ═════════════════════════ Oy bütünlüğü ═════════════════════════
@@ -233,7 +235,7 @@ test('oy: katılmamış, çıkarılmış ya da oturumsuz kişi oy veremez; çık
   await reddedilmeli(oy(kullanici('yabanci'), 'yabanci'), 'katılmamış kişi oy verdi');
   await reddedilmeli(oy(misafir(), 'yabanci'), 'oturumsuz kişi oy verdi');
   await katilimci('ayse');
-  await updateDoc(doc(yonetici(), 'participants/ayse'), { banned: true });
+  await updateDoc(doc(yonetici(), 'participants/ayse'), { approved: false });
   await reddedilmeli(oy(kullanici('ayse')), 'çıkarılmış kişi oy verdi');
   // Katılım + oy aynı toplu yazımda da geçmez.
   const db = kullanici('yeni');
@@ -325,30 +327,28 @@ test('misafir (oturumsuz) hiçbir şeyi okuyamaz; durum koleksiyonunda yalnızca
   await reddedilmeli(getDocs(collection(kullanici('ayse'), 'state')), 'state listelendi');
 });
 
-test('[BULGU] turnuva başlamadan katılımcı eser görsellerini ve küçük resimleri göremez (eklenirken canlı izleyip eşleştirme)', async () => {
-  // Yönetici eserleri boyayanın yanında tek tek çekerken saldırgan thumbs koleksiyonunu onSnapshot ile izler:
-  // yeni beliren küçük resim = az önce çekilen kişinin eseri. Başlamadan önce katılımcının görsellere ihtiyacı yok.
+test('[BULGU] eser görselleri ve küçük resimler listelenemez; kimlikler turnuva başlamadan bilinemez (eklenirken canlı izleme yok)', async () => {
+  // Yönetici eserleri boyayanın yanında tek tek çekerken saldırgan thumbs koleksiyonunu izleyemez:
+  // listeleme yalnızca yöneticiye açık, belge kimlikleri rastgele ve ağaç turnuva başlayınca yayımlanır.
   await durum({ status: 'lobby', phase: null, matchKey: null });
   await eserler();
   const db = kullanici('ayse');
   await reddedilmeli(getDocs(collection(db, 'thumbs')), 'lobi sırasında küçük resimler listelendi');
-  await reddedilmeli(getDoc(doc(db, 'paintings/e1')), 'lobi sırasında tam boy eser okundu');
-  // Yönetici her zaman görür; turnuva sürerken ve bitince katılımcılar da görür.
+  await reddedilmeli(getDocs(collection(db, 'paintings')), 'lobi sırasında tam boy eserler listelendi');
+  await reddedilmeli(getDocs(query(collection(db, 'thumbs'), limit(1))), 'küçük resimler sorguyla listelendi');
+  // Yönetici her zaman listeler; turnuva sürerken katılımcı ağaçtaki kimliklerle tek tek okur.
   await assertSucceeds(getDocs(collection(yonetici(), 'thumbs')));
   await durum();
   await assertSucceeds(getDoc(doc(db, 'paintings/e1')));
-  await assertSucceeds(getDocs(collection(db, 'thumbs')));
+  await assertSucceeds(getDoc(doc(db, 'thumbs/e1')));
 });
 
 // ═════════════════════════ Ücretsiz plan kötüye kullanımı ═════════════════════════
 
-test('[BULGU] saat belgesi art arda yazılamaz (günlük 20.000 yazma kotası tek kullanıcıyla tüketilmesin)', async () => {
-  // clocks/{uid} sınırsız güncellenebiliyor: tek anonim hesap döngüyle tüm günlük yazma kotasını bitirir,
-  // ardından oylar ve yönetici döngüsü yazamaz; turnuva durur. Uygulama en fazla 5 dakikada bir eşitliyor.
+test('[BULGU] saat belgesi yazılamaz (saat Hosting başlığından ölçülür; yazma kotası tüketilemez)', async () => {
   const db = kullanici('ayse');
-  await assertSucceeds(setDoc(doc(db, 'clocks/ayse'), { t: serverTimestamp() }));
   let kabul = 0;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 5; i++) {
     try {
       await setDoc(doc(db, 'clocks/ayse'), { t: serverTimestamp() });
       kabul++;
@@ -356,7 +356,7 @@ test('[BULGU] saat belgesi art arda yazılamaz (günlük 20.000 yazma kotası te
       /* reddedildi */
     }
   }
-  assert.equal(kabul, 0, `GÜVENLİK AÇIĞI: aynı saat belgesi art arda ${kabul} kez daha yazıldı (hız sınırı yok)`);
+  assert.equal(kabul, 0, `GÜVENLİK AÇIĞI: saat belgesi ${kabul} kez yazıldı`);
 });
 
 test('[BULGU] tam boy eserler topluca listelenemez; uygulama yalnızca tek tek okur (okuma/çıkış kotası)', async () => {

@@ -1,6 +1,40 @@
 /* Sır — CENGA seramik boyama turnuvasının tasarım sistemi.
    Sahne (koyu): katılımcı ekranları. Atölye (açık): yönetici ekranları. */
 
+/* Yazı tipleri sitenin kendisinden yüklenir (SIL OFL 1.1, bkz. /fonts/OKU.txt). */
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/unbounded-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Unbounded";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/unbounded-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("/fonts/manrope-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root,
 [data-theme="sahne"] {
   --zemin: #0b1233;
@@ -46,8 +80,8 @@
   --gece-soluk: #a9b2d6;
   --kobalt: #2f4be0;
   --kobalt-taban: #1b2c95;
-  --mercan: #d2432a;
-  --mercan-taban: #8a2614;
+  --mercan: #c63d25;
+  --mercan-taban: #7f2412;
   --safran: #f5b931;
   --safran-taban: #a8780f;
   --porselen: #fbf9f3;
@@ -875,6 +909,21 @@ a {
   animation: parilti 1.2s infinite linear;
 }
 
+.cerceve.tekrar::after {
+  content: "Yeniden deneniyor…";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4a5375;
+  background: rgba(251, 249, 243, 0.85);
+}
+
 .cerceve.hatali::after {
   content: "Görsel yüklenemedi";
   position: absolute;
@@ -1031,7 +1080,7 @@ a {
   align-items: center;
   justify-content: center;
   flex: 1;
-  min-height: 240px;
+  min-height: 150px;
   max-height: 380px;
 }
 
@@ -1101,7 +1150,7 @@ a {
 
 .sekme {
   flex: none;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 0;
   border-radius: var(--kose-tam);
@@ -1360,8 +1409,8 @@ a {
 }
 
 .anahtar {
-  width: 60px;
-  height: 36px;
+  width: 68px;
+  height: 44px;
   flex: none;
   border: 0;
   border-radius: var(--kose-tam);
@@ -1376,8 +1425,8 @@ a {
   position: absolute;
   top: 4px;
   left: 4px;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 2px 4px rgba(11, 18, 51, 0.25);
@@ -1390,6 +1439,10 @@ a {
 
 .anahtar[aria-checked="true"]::after {
   left: 28px;
+}
+
+.anahtar:disabled {
+  opacity: 0.6;
 }
 
 .yuzen-alt {
@@ -1822,6 +1875,36 @@ a {
   border-radius: 12px;
 }
 
+.onay-serit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--uyari-zemin);
+  color: var(--uyari-metin);
+  border-radius: var(--kose-m);
+  padding: 10px 12px 10px 14px;
+  font-size: 15px;
+}
+
+.onay-serit .btn {
+  flex: none;
+}
+
+.durum-etiket.bekliyor {
+  color: var(--uyari-metin);
+}
+
+.durum-etiket.bekliyor .nabiz-nokta {
+  background: var(--uyari-metin);
+  animation: none;
+}
+
+.rozet-uyari-buyuk {
+  background: var(--uyari-zemin);
+  color: var(--uyari-metin);
+}
+
 /* ───────── Bildirim ───────── */
 
 .bildirimler {
@@ -1936,6 +2019,30 @@ a {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* Yatay telefon: düello karoları yan yana, yıldız aradaki boşlukta */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ekran.sabit {
+    gap: 8px;
+    padding-top: calc(var(--ust-pay) + 6px);
+    padding-bottom: calc(var(--alt-pay) + 6px);
+  }
+  .duello {
+    flex-direction: row;
+  }
+  .duello .karo .cerceve {
+    height: 90%;
+  }
+  .duello > .yildiz {
+    --d: 72px;
+  }
+  .oylama-alt {
+    min-height: 36px;
+  }
+  .ekran.oylama .ust-satir {
+    min-height: 36px;
   }
 }
 

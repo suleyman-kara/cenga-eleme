@@ -3,24 +3,17 @@
 // Her geçiş bir işlemle (transaction) yapılır ve sunucudaki güncel durum yeniden kontrol edilir;
 // bu yüzden iki cihaz aynı anda açık olsa ya da aynı adım iki kez denense de sonuç bozulmaz.
 
-import {
-  db,
-  doc,
-  getDoc,
-  collection,
-  query,
-  where,
-  runTransaction,
-  serverTimestamp,
-  getCountFromServer,
-} from './firebase.js';
+import { db, doc, getDoc, getDocs, collection, runTransaction, serverTimestamp, getCountFromServer } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
 import { kapanisDurumu, ilerlemeDurumu } from './bracket.js';
 
-// Oylama penceresi (voteMs) + kurallardaki 1 sn tolerans + 1 sn yolda kalan oylar için pay.
-export const KAPANIS_PAYI = 2000;
+// Oylama penceresi (voteMs) + kurallardaki 1 sn tolerans + küçük bir pay.
+// Kapanışı kurallar da denetler: süre dolmadan "closing" fazına geçilemez, geçildikten sonra oy kabul edilmez.
+// Sayım ancak kapanıştan sonra yapıldığı için sonuç bu telefonun saatine bağlı değildir.
+export const KAPANIS_PAYI = 1300;
 
 let son = null;
+let onayliKaynak = () => null;
 let bekleyenYazma = false;
 let zamanlayici = null;
 let mesgul = false;
@@ -33,6 +26,11 @@ const durumRef = () => doc(db, 'state', 'current');
 export function hostDurum(veri, bekleyen) {
   son = veri;
   bekleyenYazma = !!bekleyen;
+}
+
+/** Onaylı katılımcı kimliklerini (Set) veren fonksiyon; yalnızca onların oyları sayılır. */
+export function hostOnaylilar(fn) {
+  onayliKaynak = fn;
 }
 
 export function hostBaslat() {
@@ -72,6 +70,7 @@ export function yapilacakAdim(s, simdi) {
   if (t0 === null) return null;
   if (s.phase === 'intro' && !s.paused && simdi >= t0 + s.introMs) return 'oylamaBaslat';
   if (s.phase === 'voting' && simdi >= t0 + s.voteMs + KAPANIS_PAYI) return 'oylamaKapat';
+  if (s.phase === 'closing') return 'sonucYaz';
   if (s.phase === 'result' && !s.paused && simdi >= t0 + s.resultMs) return 'ilerle';
   return null;
 }
@@ -85,12 +84,18 @@ async function tik() {
   try {
     if (adim === 'oylamaBaslat') await oylamaBaslat(s);
     else if (adim === 'oylamaKapat') await oylamaKapat(s);
+    else if (adim === 'sonucYaz') await sonucYaz(s);
     else if (adim === 'ilerle') await ilerle(s);
     hataYaz(null);
   } catch (e) {
-    console.error('Host adımı başarısız', adim, e);
-    hataYaz(e);
-    beklemeSonu = Date.now() + 1500;
+    if (adim === 'oylamaKapat' && e?.code === 'permission-denied') {
+      // Bu telefonun saati biraz ileride: kurallar süre dolmadan kapanışa izin vermedi. Az sonra yeniden dene.
+      beklemeSonu = Date.now() + 500;
+    } else {
+      console.error('Host adımı başarısız', adim, e);
+      hataYaz(e);
+      beklemeSonu = Date.now() + 1500;
+    }
   } finally {
     mesgul = false;
   }
@@ -110,13 +115,18 @@ async function oylamaBaslat(s) {
   });
 }
 
-export async function oySayilari(matchKey) {
-  const oylar = collection(db, 'matches', matchKey, 'votes');
-  const [a, b] = await Promise.all([
-    getCountFromServer(query(oylar, where('choice', '==', 'a'))),
-    getCountFromServer(query(oylar, where('choice', '==', 'b'))),
-  ]);
-  return { va: a.data().count, vb: b.data().count };
+/** Kapanmış bir oylamada yalnızca onaylı katılımcıların oylarını sayar. */
+export async function oySayilari(matchKey, onaylilar) {
+  const q = await getDocs(collection(db, 'matches', matchKey, 'votes'));
+  let va = 0;
+  let vb = 0;
+  q.forEach((d) => {
+    if (onaylilar && !onaylilar.has(d.id)) return;
+    const c = d.get('choice');
+    if (c === 'a') va++;
+    else if (c === 'b') vb++;
+  });
+  return { va, vb };
 }
 
 export async function toplamOy(matchKey) {
@@ -125,12 +135,22 @@ export async function toplamOy(matchKey) {
 }
 
 async function oylamaKapat(s) {
-  const { va, vb } = await oySayilari(s.matchKey);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(durumRef());
     const g = snap.data();
     if (!ayniAdim(g, s, 'voting') || g.matchKey !== s.matchKey) return;
-    if (sunucuSimdi() < ms(g.phaseAt) + g.voteMs + KAPANIS_PAYI) return;
+    tx.update(durumRef(), { phase: 'closing' });
+  });
+}
+
+async function sonucYaz(s) {
+  const onaylilar = onayliKaynak();
+  if (!onaylilar) throw new Error('Katılımcı listesi henüz yüklenmedi.');
+  const { va, vb } = await oySayilari(s.matchKey, onaylilar);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(durumRef());
+    const g = snap.data();
+    if (!ayniAdim(g, s, 'closing') || g.matchKey !== s.matchKey) return;
     tx.update(durumRef(), { ...kapanisDurumu(g, va, vb), phaseAt: serverTimestamp() });
   });
 }
