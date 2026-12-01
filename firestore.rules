@@ -62,7 +62,7 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['image'])
         && request.resource.data.image is string
-        && request.resource.data.image.size() < 1000000
+        && request.resource.data.image.size() < 600000
         && request.resource.data.image.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
       allow delete: if isAdmin();
     }
@@ -74,7 +74,7 @@ service cloud.firestore {
       allow create, update: if isAdmin()
         && request.resource.data.keys().hasOnly(['thumb'])
         && request.resource.data.thumb is string
-        && request.resource.data.thumb.size() < 150000
+        && request.resource.data.thumb.size() < 100000
         && request.resource.data.thumb.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
       allow delete: if isAdmin();
     }
@@ -89,22 +89,25 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 60;
     }
 
-    // Görünür ad: 2–24 karakter, baş/son boşluk, art arda boşluk, kontrol ve
-    // görünmez biçim karakterleri (sağdan sola işareti, sıfır genişlikli boşluk vb.) yok.
+    // Görünür ad (izin listesi): harf/rakamla başlayan, harf, rakam, birleşik işaret ve . ' ’ -
+    // içeren, aralarında tek ASCII boşluk olan sözcükler; 2–24 karakter. Görünmez, boşluk benzeri
+    // ve dolgu karakterleri (Hangul dolguları vb.) reddedilir; böylece boş görünen ya da başka bir
+    // adın kopyası gibi duran adlar yazılamaz.
     function validName(n) {
       return n is string
         && n.size() >= 2
         && n.size() <= 24
-        && n.trim() == n
-        && n.matches('[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+')
-        && !n.matches('.*\\s\\s.*');
+        && n.matches("[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}.'’-]*( [\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}.'’-]*)*")
+        && !n.matches('.*[\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}].*');
     }
 
     // Katılımcı: kendi belgesini bir kez oluşturur; değiştiremez.
     // Yönetici yalnızca "approved" alanını değiştirir: true = onaylı (oy verebilir), false = çıkarıldı.
     // Alan yoksa katılımcı onay bekliyordur ve oy veremez. Bu, sahte anonim hesaplarla çoklu oyu engeller.
     match /participants/{uid} {
-      allow read: if signedIn();
+      // Tek belge herkese (kendi durumunu izlemek için); liste yalnızca yöneticiye ve katılmış kişilere.
+      allow get: if signedIn();
+      allow list: if isAdmin() || (signedIn() && exists(participantPath(request.auth.uid)));
       allow create: if signedIn()
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'joinedAt'])

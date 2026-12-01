@@ -3,7 +3,7 @@
 // Her geçiş bir işlemle (transaction) yapılır ve sunucudaki güncel durum yeniden kontrol edilir;
 // bu yüzden iki cihaz aynı anda açık olsa ya da aynı adım iki kez denense de sonuç bozulmaz.
 
-import { db, doc, getDoc, getDocs, collection, runTransaction, serverTimestamp, getCountFromServer } from './firebase.js';
+import { db, doc, getDoc, getDocsFromServer, collection, runTransaction, serverTimestamp, getCountFromServer } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
 import { kapanisDurumu, ilerlemeDurumu } from './bracket.js';
 
@@ -115,9 +115,14 @@ async function oylamaBaslat(s) {
   });
 }
 
-/** Kapanmış bir oylamada yalnızca onaylı katılımcıların oylarını sayar. */
+/**
+ * Bir eşleşmenin oylarını sayar (onaylilar verilirse yalnızca onların). Her zaman sunucudan okunur:
+ * bağlantı yokken önbellekten (boş) sonuç dönmez, hata fırlatır. Turnuva döngüsü sonucu sonucYaz()
+ * içindeki işlemle sayar; bu fonksiyon araçlar ve testler içindir.
+ */
 export async function oySayilari(matchKey, onaylilar) {
-  const q = await getDocs(collection(db, 'matches', matchKey, 'votes'));
+  const q = await getDocsFromServer(collection(db, 'matches', matchKey, 'votes'));
+  if (q.metadata && q.metadata.fromCache) throw Object.assign(new Error('Oylar sunucudan okunamadı.'), { code: 'unavailable' });
   let va = 0;
   let vb = 0;
   q.forEach((d) => {
@@ -143,14 +148,28 @@ async function oylamaKapat(s) {
   });
 }
 
+/**
+ * Sonucu yazar. Oylar, sonucu yazan işlemin İÇİNDE, onaylı her katılımcının oy belgesi tek tek
+ * okunarak sayılır. İşlem okumaları her zaman sunucudan yapılır (önbellek yok) ve canlı dinleme
+ * akışını kullanmaz: bağlantı yoksa işlem hata verir, döngü az sonra yeniden dener; eksik sayım yazılmaz.
+ * Kapanıştan sonra kurallar yeni oy kabul etmediği için okunan oylar kesindir.
+ */
 async function sonucYaz(s) {
   const onaylilar = onayliKaynak();
   if (!onaylilar) throw new Error('Katılımcı listesi henüz yüklenmedi.');
-  const { va, vb } = await oySayilari(s.matchKey, onaylilar);
+  const idler = [...onaylilar];
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(durumRef());
     const g = snap.data();
     if (!ayniAdim(g, s, 'closing') || g.matchKey !== s.matchKey) return;
+    const oylar = await Promise.all(idler.map((uid) => tx.get(doc(db, 'matches', g.matchKey, 'votes', uid))));
+    let va = 0;
+    let vb = 0;
+    for (const o of oylar) {
+      const c = o.exists() ? o.get('choice') : null;
+      if (c === 'a') va++;
+      else if (c === 'b') vb++;
+    }
     tx.update(durumRef(), { ...kapanisDurumu(g, va, vb), phaseAt: serverTimestamp() });
   });
 }

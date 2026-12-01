@@ -228,6 +228,7 @@ export const setDoc = (r, v, o) => S().setDoc(r, v, o);
 export const runTransaction = (_db, fn) => S().runTransaction(fn);
 export const getCountFromServer = (q) => S().getCountFromServer(q);
 export const getDocs = (q) => S().getDocs(q);
+export const getDocsFromServer = (q) => S().getDocs(q);
 `;
 const SAHTE_URL = `data:text/javascript,${encodeURIComponent(SAHTE_FIREBASE)}`;
 
@@ -689,10 +690,10 @@ test('kapanıştan sonra gelen oy kurallarca reddedilir; sayılmayan kabul edilm
   const key = s.durum().matchKey;
   c.host.hostBaslat();
   setTimeout(() => s.oyVer('u1', key, 'b'), 2000);
+  // Kapanış yazılır yazılmaz (sayımdan önce) geç bir oy denenir.
   let gecOy = null;
-  s.sayimdanSonra = (q) => {
-    if (q.yol === `matches/${key}/votes` && gecOy === null) gecOy = s.oyVer('u2', key, 'a');
-  };
+  assert.ok(await kosulaKadar(() => s.durum().phase !== 'voting', 60_000));
+  if (s.durum().phase === 'closing') gecOy = s.oyVer('u2', key, 'a');
   assert.ok(await kosulaKadar(() => s.durum().phase === 'result', 60_000));
   kapat(c);
   const m = s.durum().bracket.eslesmeler[s.durum().cur];

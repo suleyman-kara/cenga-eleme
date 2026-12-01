@@ -83,14 +83,26 @@ export async function kucukResimler(idler = []) {
   return kucukler;
 }
 
-/** Yönetici: tüm küçük resimleri tek sorguyla okur (listeleme yalnızca yöneticiye açık). */
-export async function tumKucukResimler() {
-  const q = await getDocs(collection(db, 'thumbs'));
-  q.forEach((d) => {
-    const v = gecerliGorsel(d.get('thumb'));
-    if (v) kucukler.set(d.id, v);
-  });
-  return kucukler;
+let tumuOkundu = null;
+
+/**
+ * Yönetici: küçük resimleri ilk seferde tek sorguyla okur (listeleme yalnızca yöneticiye açık);
+ * sonraki çağrılarda yalnızca verilen kimliklerden eksik olanları tek tek okur.
+ */
+export async function tumKucukResimler(idler = []) {
+  if (!tumuOkundu) {
+    tumuOkundu = getDocs(collection(db, 'thumbs')).then((q) => {
+      q.forEach((d) => {
+        const v = gecerliGorsel(d.get('thumb'));
+        if (v) kucukler.set(d.id, v);
+      });
+    });
+    tumuOkundu.catch(() => {
+      tumuOkundu = null;
+    });
+  }
+  await tumuOkundu;
+  return kucukResimler(idler.filter((id) => !kucukler.has(id)));
 }
 
 export function kucukEkle(id, veri) {

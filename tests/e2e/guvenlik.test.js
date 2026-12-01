@@ -189,22 +189,25 @@ test('[BULGU] tek saldırgan genel API anahtarıyla 25 anonim hesap açıp 25 oy
 const XSS_AD = '<svg onload=__x=1>';
 const XSS_AD2 = '<img src onerror=__y=1>';
 
-test('katılımcı adındaki HTML metin olarak basılır (lobi ve yönetici ekranı); katılımcı yönetici verisine erişemez', { skip: !pw && 'Playwright kurulu değil', timeout: 180_000 }, async () => {
+test('HTML içeren ad: kurallar ve katılım formu reddeder; yöneticinin yazdığı HTML’li ad metin olarak basılır; katılımcı yönetici verisine erişemez', { skip: !pw && 'Playwright kurulu değil', timeout: 180_000 }, async () => {
   await emulatorleriTemizle();
   await yoneticiHesabiAc();
-  await sahipYaz('artists/e1', { name: 'Elif Y.', createdAt: new Date() });
+  // Boyayan adlarını yalnızca yönetici yazar ve serbest metindir: HTML'li ad yine metin olarak basılmalı.
+  await sahipYaz('artists/e1', { name: XSS_AD, createdAt: new Date() });
 
-  // İkinci kötü ad doğrudan REST ile (istemci temizliğini atlayarak).
+  // Katılımcı adında HTML'yi kurallar reddeder (istemciyi atlayan REST yazımı).
   const h = await anonimHesap();
-  assert.ok(await olustur(h.jeton, `participants/${h.uid}`, { name: XSS_AD2 }, 'joinedAt'));
+  assert.equal(await olustur(h.jeton, `participants/${h.uid}`, { name: XSS_AD2 }, 'joinedAt'), false, 'kurallar HTML içeren katılımcı adını reddetmeli');
 
   const k = await telefon(tarayici);
   await k.sayfa.goto(`${KOK}/?hizli`);
   await k.sayfa.getByLabel('Adın').fill(XSS_AD);
   await k.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
+  await k.sayfa.getByText(/yalnızca harf, rakam/).waitFor({ timeout: 10_000 });
+  await k.sayfa.getByLabel('Adın').fill('Elif Kaya');
+  await k.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
   await k.sayfa.getByRole('heading', { name: 'Turnuva birazdan başlıyor' }).waitFor({ timeout: 45_000 });
-  await k.sayfa.locator('.cip', { hasText: XSS_AD2 }).waitFor({ timeout: 10_000 });
-  assert.equal((await k.sayfa.locator('.cip.ben').innerText()).trim(), `${XSS_AD} (sen)`);
+  assert.equal((await k.sayfa.locator('.cip.ben').innerText()).trim(), 'Elif Kaya (sen)');
   const kDurum = await k.sayfa.evaluate(() => ({
     x: typeof window.__x,
     y: typeof window.__y,
@@ -234,7 +237,7 @@ test('katılımcı adındaki HTML metin olarak basılır (lobi ve yönetici ekra
   // Anonim katılımcı yönetim rotasında yalnızca giriş formunu görür.
   await k.sayfa.goto(`${KOK}/?hizli#/yonetim/eserler`);
   await k.sayfa.getByRole('heading', { name: 'Yönetici girişi' }).waitFor({ timeout: 15_000 });
-  assert.equal(await k.sayfa.getByText('Elif Y.').count(), 0);
+  assert.equal(await k.sayfa.getByText(XSS_AD).count(), 0);
 
   // Yönetici katılımcılar ekranında da adlar metin olarak görünür.
   const y = await telefon(tarayici);
@@ -248,9 +251,10 @@ test('katılımcı adındaki HTML metin olarak basılır (lobi ve yönetici ekra
     const metin = await y.sayfa.locator('body').innerText().catch(() => '');
     throw new Error(`Yönetim paneli açılmadı. Ekran: ${metin.slice(0, 300)} | hatalar: ${y.hatalar.join(' / ').slice(0, 500)}`);
   }
+  await y.sayfa.goto(`${KOK}/?hizli#/yonetim/eserler`);
+  await y.sayfa.locator('.eser-kart', { hasText: XSS_AD }).waitFor({ timeout: 10_000 });
   await y.sayfa.goto(`${KOK}/?hizli#/yonetim/katilimcilar`);
-  await y.sayfa.locator('.liste-satir', { hasText: XSS_AD }).waitFor({ timeout: 10_000 });
-  await y.sayfa.locator('.liste-satir', { hasText: XSS_AD2 }).waitFor({ timeout: 10_000 });
+  await y.sayfa.locator('.liste-satir', { hasText: 'Elif Kaya' }).waitFor({ timeout: 10_000 });
   const yDurum = await y.sayfa.evaluate(() => ({
     x: typeof window.__x,
     y: typeof window.__y,

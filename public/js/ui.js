@@ -140,8 +140,10 @@ export function cerceve(getir, alt = '') {
   return { el, bekle, hazirMi: () => hazir };
 }
 
+/** src: veri adresi; '' = eser belli ama resim yükleniyor; null = henüz belli değil. */
 export function kucukEser(src, sinif = '') {
-  if (!src) return h('span', { class: `kucuk-eser bos ${sinif}`.trim(), 'aria-label': 'Henüz belli değil' }, '?');
+  if (src === null || src === undefined) return h('span', { class: `kucuk-eser bos ${sinif}`.trim(), 'aria-label': 'Henüz belli değil' }, '?');
+  if (!src) return h('span', { class: `kucuk-eser yukleniyor ${sinif}`.trim(), 'aria-label': 'Yükleniyor' });
   return h('span', { class: `kucuk-eser ${sinif}`.trim() }, h('img', { src, alt: '', decoding: 'async', loading: 'lazy' }));
 }
 
@@ -155,6 +157,7 @@ export function bildir(metin, sure = 3200) {
   bildirimKutusu.append(b);
   while (bildirimKutusu.children.length > 2) bildirimKutusu.firstElementChild.remove();
   setTimeout(() => b.remove(), sure);
+  return b;
 }
 
 export function titret(ms = 25) {
@@ -208,8 +211,18 @@ export function kisaTurAdi(ad) {
   return ad.replace(/ Final$/, '');
 }
 
+// firestore.rules → validName ile aynı kural: harf/rakamla başlayan, tek boşlukla ayrılmış sözcükler; . ' ’ - serbest.
+const AD_KALIBI = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}.'’-]*( [\p{L}\p{N}][\p{L}\p{N}\p{M}.'’-]*)*$/u;
+const DOLGU = /[\u115F\u1160\u3164\uFFA0]/u;
+
+/** Katılımcı adı sunucunun kabul edeceği biçimde mi? (2–24 karakter) */
+export function adGecerli(ad) {
+  return typeof ad === 'string' && ad.length >= 2 && ad.length <= 24 && AD_KALIBI.test(ad) && !DOLGU.test(ad);
+}
+
 export function adTemizle(ad, enFazla = 24) {
   return String(ad || '')
+    .normalize('NFC')
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()

@@ -1277,9 +1277,41 @@ a {
 }
 
 .liste-satir .ad span:first-child {
+  /* Uzun ad en çok iki satır; kopyaları ayırt etmek için adın başı ve sonu görünsün */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+}
+
+.satir-alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.satir-alt .rozet {
+  height: auto;
+  min-height: 22px;
+  padding: 2px 8px;
+  max-width: 100%;
+  white-space: normal;
+  letter-spacing: 0.04em;
+  flex: 0 1 auto;
+}
+
+.onayla-buton {
+  color: var(--kobalt);
+}
+
+.cikar-buton,
+.sil-buton {
+  color: var(--tehlike);
 }
 
 .avatar {
@@ -1891,6 +1923,19 @@ a {
   flex: none;
 }
 
+.onay-serit .baglanti {
+  min-height: 36px;
+  justify-content: center;
+  text-decoration: underline;
+}
+
+.onay-adlari .cip {
+  min-height: 28px;
+  background: color-mix(in srgb, var(--uyari-metin) 14%, transparent);
+  color: inherit;
+  max-width: 100%;
+}
+
 .durum-etiket.bekliyor {
   color: var(--uyari-metin);
 }
@@ -1908,10 +1953,11 @@ a {
 /* ───────── Bildirim ───────── */
 
 .bildirimler {
+  /* Üstte: alttaki butonları ve klavyeyi örtmesin */
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--alt-pay) + 16px);
+  top: calc(var(--ust-pay) + 64px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1939,12 +1985,71 @@ a {
   left: 0;
   right: 0;
   z-index: 60;
+  height: calc(var(--ust-pay) + var(--serit-y));
   padding: calc(var(--ust-pay) + 6px) 16px 6px;
   background: var(--uyari-zemin);
   color: var(--uyari-metin);
   font-size: 14px;
+  line-height: 20px;
   font-weight: 800;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bağlantı şeridi açıkken sayfa aşağı kayar: şerit üst çubuğu ve başlığı örtmez */
+body {
+  --serit-y: 32px;
+}
+
+body.baglanti-yok .yon-ust {
+  top: var(--serit-y);
+  margin-top: var(--serit-y);
+}
+
+body.baglanti-yok .ekran {
+  padding-top: calc(var(--ust-pay) + 12px + var(--serit-y));
+}
+
+body.baglanti-yok .bildirimler {
+  top: calc(var(--ust-pay) + 64px + var(--serit-y));
+}
+
+/* Ekran değişince başlığa verilen odak (ekran okuyucu için) görünür halka çizmesin */
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* Yöneticinin ağaç görünümü: küçük resmin altında boyayanın adı */
+.eser-sutun {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 76px;
+}
+
+.eser-adi {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  color: var(--murekkep-soluk);
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.kucuk-eser.yukleniyor {
+  background: var(--zemin-cukur);
+  border-color: var(--zemin-cukur);
+  animation: nabiz-solma 1.4s ease-in-out infinite;
 }
 
 .yukleniyor-gosterge {
@@ -2054,6 +2159,72 @@ a {
   }
   .ekran.oylama .ust-satir {
     min-height: 36px;
+  }
+}
+
+/* Yatay telefon: sonuç ve kazanan ekranında eser solda, bilgiler sağda (kaydırmadan görünsün) */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ekran.sonuc {
+    max-width: 960px;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: repeat(9, auto) 1fr;
+    column-gap: 20px;
+    row-gap: 0;
+    padding-top: calc(var(--ust-pay) + 8px);
+    padding-bottom: calc(var(--alt-pay) + 8px);
+  }
+  .ekran.sonuc > * {
+    grid-column: 2;
+    min-width: 0;
+    margin-bottom: 8px;
+  }
+  .ekran.sonuc > .buyuk-karo {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    min-height: 0;
+    max-height: none;
+    margin-bottom: 0;
+  }
+  .ekran.sonuc > .sonraki-satir {
+    grid-row: -2;
+    align-self: end;
+    margin-bottom: 0;
+  }
+  .ekran.sonuc .manset {
+    font-size: 28px;
+    line-height: 32px;
+  }
+
+  .ekran.kazanan {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 28px;
+    row-gap: 8px;
+    padding-top: calc(var(--ust-pay) + 8px);
+    padding-bottom: calc(var(--alt-pay) + 8px);
+  }
+  .ekran.kazanan > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .ekran.kazanan > .serit {
+    display: none;
+  }
+  .ekran.kazanan > .kazanan-karo {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    align-self: center;
+    width: min(240px, 32vw, 64dvh);
+    margin: 20px 24px 0 0;
+  }
+  .ekran.kazanan > .btn {
+    align-self: end;
   }
 }
 

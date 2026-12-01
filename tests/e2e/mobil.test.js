@@ -188,7 +188,7 @@ function olc() {
   }
   const girdiler = Array.from(document.querySelectorAll('input:not([type=file])')).map((i) => ({ id: i.id, px: parseFloat(getComputedStyle(i).fontSize) }));
   return {
-    vw: innerWidth,
+    vw: document.documentElement.clientWidth, // innerWidth mobil öykünmede taşmayla büyür
     vh: innerHeight,
     sw: document.documentElement.scrollWidth,
     sh: document.documentElement.scrollHeight,

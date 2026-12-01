@@ -64,8 +64,10 @@ Bu komut Hosting'i, Firestore kurallarını ve indeksleri birlikte yükler. Adre
 1. Telefonda `https://<proje-kimliği>.web.app/#/yonetim` adresini aç ve yönetici hesabıyla gir.
 2. **Fotoğraf çek, eser ekle** ile eserleri tek tek çek. Her eserde boyayanın adını yaz.
 3. Paneldeki **Paylaş** ile linki WhatsApp grubuna gönder. Katılımcılar adını yazıp girer.
-4. Katılanlar **onay bekler**. Panelde "N kişi onay bekliyor" şeridi çıkar: isimlere göz at ve **Hepsini onayla**.
+4. Katılanlar **onay bekler**. Panelde bekleyenlerin adlarını gösteren bir şerit çıkar: adlara göz at ve **Hepsini onayla**.
+   - Buton yalnızca şeritte gördüğün adları onaylar. Tam o sırada biri daha katılırsa buton bir an kilitlenir; yeni gelen, adını görmeden onaylanmaz.
    - Yalnızca onayladığın kişiler oy verebilir. Böylece sahte hesaplarla çoklu oy kullanılamaz.
+   - **Katılımcılar** ekranında aynı isimli kayıtlar "Aynı isim", daha önce çıkardığın bir isimle yeniden gelenler "Daha önce çıkarıldı" rozetiyle işaretlenir.
    - Tanımadığın bir ismi ya da aynı kişinin ikinci kaydını **Katılımcılar** ekranından çıkar.
    - Herkes girdikten sonra **Yeni katılım** anahtarını kapatabilirsin.
    - Geç gelenler turnuva sırasında da katılabilir; canlı yönetim ekranında onay şeridi görünür.
@@ -84,7 +86,8 @@ Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser yakla
 - **Geri sayımlar** sunucu saatine göre hesaplanır: telefon–sunucu saat farkı, Hosting yanıtlarındaki `Date` başlığından ölçülür (Firestore'a yazmadan).
 - **Oylar** `matches/{eşleşme}/votes/{kullanıcı}` yoluna yazılır. Belge kimliği oy verenin kimliğidir. Kurallar yalnızca oluşturmaya izin verir; bu yüzden herkes her eşleşmede bir kez oy verebilir ve oyunu değiştiremez.
   - Kurallar ayrıca şunları denetler: oy o anki eşleşmeye ait olmalı, oylama fazında verilmeli, süre (+1 sn tolerans) dolmamış olmalı, oy veren yönetici tarafından onaylanmış bir katılımcı olmalı.
-- **Kapanış ve sayım:** kurallar, oylama süresi dolmadan oylamanın kapatılmasına izin vermez. Yönetici telefonu önce oylamayı kapatır (bundan sonra oy kabul edilmez), sonra yalnızca onaylı katılımcıların oylarını sayar. Sonuç, telefonun saatinin doğruluğuna bağlı değildir.
+- **Kapanış ve sayım:** kurallar, oylama süresi dolmadan oylamanın kapatılmasına izin vermez. Yönetici telefonu önce oylamayı kapatır (bundan sonra oy kabul edilmez), sonra oyları **doğrudan sunucudan** okuyup yalnızca onaylı katılımcıların oylarını sayar. Bağlantı o an koptuysa sayım bekler; yerel önbellekten eksik sonuç yazılmaz. Sonuç, telefonun saatinin doğruluğuna bağlı değildir.
+- **Adlar:** katılımcı adı 2–24 karakterdir; harf, rakam, tek boşluk ve `. ' -` kullanılabilir. Emoji, simge, görünmez karakter ve HTML kabul edilmez. Kural hem formda hem de sunucuda (`firestore.rules`) denetlenir.
 - **Fotoğraflar** Firestore'da JPEG olarak tutulur (telefonda en uzun kenar 1080 px'e küçültülür, arka plan iş parçacığında). Firebase Storage ücretli plan gerektirdiği için kullanılmaz. Fotoğraflar tek tek okunabilir; toplu listeleme yalnızca yöneticiye açıktır.
 - **Boyayan adları** `artists` koleksiyonundadır ve yalnızca yönetici okuyabilir. Kazananın adı, turnuva bitince durum belgesine yazılır.
 - **Ücretsiz plan:** 30 kişi ve 30 eserlik bir turnuva birkaç bin okuma/yazma yapar. Günlük ücretsiz sınır 50.000 okuma ve 20.000 yazmadır.
