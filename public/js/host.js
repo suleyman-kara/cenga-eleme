@@ -116,9 +116,9 @@ async function oylamaBaslat(s) {
 }
 
 /**
- * Kapanmış bir oylamada yalnızca onaylı katılımcıların oylarını sayar.
- * Her zaman sunucudan okunur: bağlantı yokken önbellekten (boş) sonuç dönüp maçın 0–0 kurayla
- * belirlenmesini önler; bağlantı yoksa hata fırlatılır ve döngü az sonra yeniden dener.
+ * Bir eşleşmenin oylarını sayar (onaylilar verilirse yalnızca onların). Her zaman sunucudan okunur:
+ * bağlantı yokken önbellekten (boş) sonuç dönmez, hata fırlatır. Turnuva döngüsü sonucu sonucYaz()
+ * içindeki işlemle sayar; bu fonksiyon araçlar ve testler içindir.
  */
 export async function oySayilari(matchKey, onaylilar) {
   const q = await getDocsFromServer(collection(db, 'matches', matchKey, 'votes'));
@@ -148,14 +148,28 @@ async function oylamaKapat(s) {
   });
 }
 
+/**
+ * Sonucu yazar. Oylar, sonucu yazan işlemin İÇİNDE, onaylı her katılımcının oy belgesi tek tek
+ * okunarak sayılır. İşlem okumaları her zaman sunucudan yapılır (önbellek yok) ve canlı dinleme
+ * akışını kullanmaz: bağlantı yoksa işlem hata verir, döngü az sonra yeniden dener; eksik sayım yazılmaz.
+ * Kapanıştan sonra kurallar yeni oy kabul etmediği için okunan oylar kesindir.
+ */
 async function sonucYaz(s) {
   const onaylilar = onayliKaynak();
   if (!onaylilar) throw new Error('Katılımcı listesi henüz yüklenmedi.');
-  const { va, vb } = await oySayilari(s.matchKey, onaylilar);
+  const idler = [...onaylilar];
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(durumRef());
     const g = snap.data();
     if (!ayniAdim(g, s, 'closing') || g.matchKey !== s.matchKey) return;
+    const oylar = await Promise.all(idler.map((uid) => tx.get(doc(db, 'matches', g.matchKey, 'votes', uid))));
+    let va = 0;
+    let vb = 0;
+    for (const o of oylar) {
+      const c = o.exists() ? o.get('choice') : null;
+      if (c === 'a') va++;
+      else if (c === 'b') vb++;
+    }
     tx.update(durumRef(), { ...kapanisDurumu(g, va, vb), phaseAt: serverTimestamp() });
   });
 }

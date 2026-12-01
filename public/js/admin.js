@@ -123,7 +123,7 @@ const adAnahtari = (ad) => String(ad || '').normalize('NFKC').toLocaleLowerCase(
  * Onay bekleyenlerin adlarını gösteren şerit; "Onayla" yalnızca bu adları onaylar.
  * Liste değiştiği anda buton kısa süre kilitlenir: yeni beliren ad görülmeden onaylanmasın.
  */
-function onaySeridi() {
+function onaySeridi({ listeBaglantisi = false } = {}) {
   const metin = h('p', { class: 'kucuk', style: { margin: '0', fontWeight: '800' } });
   const adlar = h('div', { class: 'cip-liste onay-adlari' });
   const buton = h('button', { class: 'btn btn-birincil btn-kucuk', type: 'button' }, ikon('onay', 18, 2.6), 'Hepsini onayla');
@@ -131,7 +131,7 @@ function onaySeridi() {
     'div',
     { class: 'onay-serit', hidden: true, role: 'status' },
     h('div', { class: 'yigin', style: { gap: '6px', flex: '1', minWidth: '0' } }, metin, adlar),
-    h('div', { class: 'yigin', style: { gap: '4px', alignItems: 'stretch' } }, buton, h('a', { class: 'baglanti', href: '#/yonetim/katilimcilar', style: { color: 'inherit' } }, 'Liste')),
+    h('div', { class: 'yigin', style: { gap: '4px', alignItems: 'stretch' } }, buton, listeBaglantisi ? h('a', { class: 'baglanti', href: '#/yonetim/katilimcilar', style: { color: 'inherit' } }, 'Liste') : null),
   );
   let gosterilen = [];
   let imza = '';
@@ -776,11 +776,17 @@ export function katilimcilarEkrani(kok, c) {
       const a = adAnahtari(k.ad);
       say.set(a, (say.get(a) || 0) + 1);
     }
-    const cikAdlari = new Set(tum.filter((k) => k.approved === false).map((k) => adAnahtari(k.ad)));
+    // Aynı adla çıkarılmış bir kayıttan SONRA katılan, büyük olasılıkla çıkarılan kişinin yeniden girişidir.
+    const cikAdlari = new Map();
+    for (const k of tum) {
+      if (k.approved !== false) continue;
+      const a = adAnahtari(k.ad);
+      cikAdlari.set(a, Math.min(cikAdlari.get(a) ?? Infinity, k.t));
+    }
     const rozetler = (k) => {
       const r = [];
       if (say.get(adAnahtari(k.ad)) > 1) r.push('Aynı isim');
-      if (cikAdlari.has(adAnahtari(k.ad))) r.push('Daha önce çıkarıldı');
+      if (k.approved !== false && k.t > (cikAdlari.get(adAnahtari(k.ad)) ?? Infinity)) r.push('Daha önce çıkarıldı');
       return r;
     };
     const sim = sunucuSimdi();
@@ -973,7 +979,7 @@ export function canliEkrani(kok, c, eylem) {
   const durdurButon = h('button', { class: 'btn btn-koyu btn-kucuk', type: 'button', style: { minHeight: '56px', width: '100%' } });
   const durdurNot = h('p', { class: 'kucuk soluk', style: { fontSize: '13px', marginTop: '-6px' } });
   const sonraki = h('div', { class: 'kart', style: { display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px' } });
-  const onay = onaySeridi();
+  const onay = onaySeridi({ listeBaglantisi: true });
   const iptal = onayliButon('Turnuvayı iptal et', 'Emin misin? Turnuva silinecek', async () => {
     try {
       await eylem.sifirla(c.oyun?.runId);
