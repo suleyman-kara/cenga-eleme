@@ -90,12 +90,20 @@ async function turnuvaYaz(ids, runId, ekstra = {}, sureler = HIZLI) {
 const gecmis = (ms) => Timestamp.fromMillis(Date.now() - ms);
 
 async function yoneticiGir(t, rota = '#/yonetim') {
-  await t.sayfa.goto(`${KOK}/?hizli${rota}`);
-  await t.sayfa.getByLabel('E-posta').waitFor({ timeout: 15_000 });
-  await t.sayfa.getByLabel('E-posta').fill(ADMIN_EPOSTA);
-  await t.sayfa.getByLabel('Şifre', { exact: true }).fill(ADMIN_SIFRE);
-  await t.sayfa.getByRole('button', { name: 'Giriş yap' }).click();
-  await t.sayfa.locator('#eposta').waitFor({ state: 'detached', timeout: 20_000 });
+  // Emülatör ilk girişte ara sıra yavaş kalabiliyor: bir kez yeniden dener (test altyapısı, bulgu değil).
+  for (let deneme = 1; ; deneme++) {
+    await t.sayfa.goto(`${KOK}/?hizli${rota}`);
+    await t.sayfa.getByLabel('E-posta').waitFor({ timeout: 15_000 });
+    await t.sayfa.getByLabel('E-posta').fill(ADMIN_EPOSTA);
+    await t.sayfa.getByLabel('Şifre', { exact: true }).fill(ADMIN_SIFRE);
+    await t.sayfa.getByRole('button', { name: 'Giriş yap' }).click();
+    try {
+      await t.sayfa.locator('#eposta').waitFor({ state: 'detached', timeout: 15_000 });
+      return;
+    } catch (e) {
+      if (deneme >= 2) throw new Error(`yönetici girişi olmadı: ${await t.sayfa.locator('main').innerText().catch(() => '')} | ${t.hatalar.join(' | ')}`);
+    }
+  }
 }
 
 /** Linke girip adını yazar; onay: true (onaylı), false (çıkarıldı), null (onay bekliyor). */
@@ -291,6 +299,24 @@ test('[BULGU] ağaç ekranındaki katılımcı, turnuva bitince kazanan açıkla
       .then(() => true)
       .catch(() => false);
     assert.ok(geldi, 'turnuva bitti; katılımcı hâlâ ağaç ekranında, kazananın açıklanışını kaçırıyor');
+  } finally {
+    await kapatHepsi(k);
+  }
+});
+
+test('ad doğrulaması istemci ve sunucuda tutarlı: tek emoji ad ya kabul edilir ya da "en az 2 harf" uyarısı alır', { ...atla, timeout: 60_000 }, async () => {
+  await sifirdan();
+  await eserleriTohumla(['p1', 'p2']);
+  const k = await telefon(tarayici);
+  try {
+    await k.sayfa.goto(`${KOK}/?hizli`);
+    await k.sayfa.getByLabel('Adın').fill('🙂');
+    await k.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
+    const sonuc = await Promise.race([
+      k.sayfa.getByLabel('Adın').waitFor({ state: 'detached', timeout: 10_000 }).then(() => 'katıldı'),
+      k.sayfa.locator('#ad-yardim', { hasText: /en az 2|Katılamadın|Bağlantı/ }).waitFor({ timeout: 10_000 }).then(async () => k.sayfa.locator('#ad-yardim').innerText()),
+    ]).catch(() => 'belirsiz');
+    assert.ok(sonuc === 'katıldı' || /en az 2/.test(sonuc), `tek emoji adla katılma denemesinin sonucu: "${sonuc}"`);
   } finally {
     await kapatHepsi(k);
   }

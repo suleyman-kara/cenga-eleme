@@ -170,6 +170,8 @@ class Sunucu {
   onbellekteMi(yol) {
     return /^(state|artists|participants)\//.test(yol);
   }
+  okumalar = []; // getDoc çağrıları: { t, yol }
+  basarisizOkuma = new Set(); // bir kez 'unavailable' ile başarısız olacak belge yolları
   anlik(yol, fromCache) {
     const v = this.belgeler.get(yol);
     return {
@@ -182,7 +184,9 @@ class Sunucu {
   }
   async getDoc(ref, kaynak) {
     const g = this.gecikme('getDoc', ref.yol);
+    this.okumalar.push({ t: this.simdi(), yol: ref.yol });
     await this.bekle(g.yukari);
+    if (this.basarisizOkuma.delete(ref.yol)) throw hata('unavailable');
     if (this.cevrimdisi() || kaynak === 'onbellek') {
       if (kaynak === 'sunucu' || !this.onbellekteMi(ref.yol)) throw hata('unavailable');
       return this.anlik(ref.yol, true);
@@ -354,8 +358,8 @@ const idler = (n) => Array.from({ length: n }, (_, i) => `e${i + 1}`);
 /** Sabit kura: kazananBelirle'de eşitlikte hep 'a' (rand < 0.5), ağaç karıştırması belirlenimci. */
 const sabit = () => 0.3;
 
-function sahneKur(t, { n = 2, katilimci = [] } = {}) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1_800_000_000_000 });
+function sahneKur(t, { n = 2, katilimci = [], simdi = 1_800_000_000_000 } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: simdi });
   t.mock.method(console, 'error', () => {});
   t.mock.method(console, 'warn', () => {});
   aktifSaat = t.mock.timers;
@@ -623,4 +627,65 @@ test('[BULGU] saat: ağ sürekli yavaşsa (her örnek ~800 ms) hiç ölçüm yap
     `gerçek fark 3000 ms; ölçülen ${Math.round(fark)} ms (ölçüldü mü: ${c.saat.saatOlculduMu()}). ` +
       '800 ms gidiş-dönüşlü bir örnek bile farkı ±0,9 sn içinde verir; hiç ölçmemek 3 sn hata bırakır.',
   );
+});
+
+test('saat: yaz saati geçişi (Avrupa/Berlin, 29 Mart 01:00 UTC) ve saniye sınırı ölçümü bozmaz', async (t) => {
+  const eskiTZ = process.env.TZ;
+  process.env.TZ = 'Europe/Berlin';
+  t.after(() => {
+    if (eskiTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = eskiTZ;
+  });
+  // Ölçüm, yerel saatin 02:00'den 03:00'e atladığı anın hemen öncesinde başlar ve onu kapsar.
+  const { s } = sahneKur(t, { simdi: Date.UTC(2026, 2, 29, 0, 59, 59, 300) });
+  const c = await cihazAc(s);
+  const fark = await saatiEsitle(c, -1700);
+  assert.ok(Math.abs(fark - -1700) < 300, `gerçek fark −1700 ms, ölçülen ${Math.round(fark)} ms`);
+});
+
+// ═════════════════════ 4. Görsel kuyruğu (store.js) ═════════════════════
+
+const JPEG = 'data:image/jpeg;base64,/9j/2Q==';
+
+async function magazaAc(s, n) {
+  for (let i = 1; i <= n; i++) s.yazHemen(`paintings/e${i}`, { image: JPEG });
+  return import(`${JS}store.js?cihaz=${++cihazNo}`);
+}
+
+const boyaOkumalari = (s) => s.okumalar.filter((o) => o.yol.startsWith('paintings/')).map((o) => o.yol.split('/')[1]);
+
+test('görsel kuyruğu: ekrandaki eser, sıradaki eşleşmelerin önden yüklemelerinin önüne geçer (en fazla 3 eşzamanlı)', async (t) => {
+  const { s } = sahneKur(t);
+  const magaza = await magazaAc(s, 8);
+  s.gecikme = (tur, yol) => (tur === 'getDoc' && yol.startsWith('paintings/') ? { yukari: 400, asagi: 400 } : { yukari: 20, asagi: 20 });
+  magaza.onYukle('e1', 'e2');
+  magaza.onYukle('e3', 'e4');
+  magaza.onYukle('e5', 'e6');
+  await ilerlet(50);
+  assert.deepEqual(boyaOkumalari(s), ['e1', 'e2', 'e3'], 'aynı anda en fazla 3 indirme');
+  const ekrandaki = magaza.eserGorseli('e8');
+  await ilerlet(5000);
+  assert.equal(await ekrandaki, JPEG);
+  const sira = boyaOkumalari(s);
+  assert.equal(sira.indexOf('e8'), 3, `ekrandaki eser ilk boşalan yuvayı almalı: ${sira.join(' ')}`);
+  assert.equal(new Set(sira).size, sira.length, 'her görsel bir kez indirilmeli');
+});
+
+test('görsel kuyruğu: başarısız indirme önbelleğe girmez; yeniden istenince tekrar indirilir', async (t) => {
+  const { s } = sahneKur(t);
+  const magaza = await magazaAc(s, 2);
+  s.basarisizOkuma.add('paintings/e1');
+  const ilk = magaza.eserGorseli('e1');
+  const ilkSonuc = ilk.then(
+    () => 'başarılı',
+    (e) => e.code,
+  );
+  await ilerlet(200);
+  assert.equal(await ilkSonuc, 'unavailable');
+  // Arka planda önden yükleme de aynı eseri isteyebilir; ekrandaki çerçeve yeniden dener.
+  magaza.onYukle('e1');
+  const ikinci = magaza.eserGorseli('e1');
+  await ilerlet(200);
+  assert.equal(await ikinci, JPEG);
+  assert.equal(boyaOkumalari(s).filter((x) => x === 'e1').length, 2);
 });

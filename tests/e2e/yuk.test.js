@@ -203,8 +203,10 @@ async function eserleriTohumla(n, gorselKarakter, kucukKarakter) {
 
 // ───────── Emülatör istek akışı (Emulator UI "Requests" WebSocket'i) ─────────
 // Her kural değerlendirmesi bir ileti olarak gelir. Emülatör bir yazımı birden çok kez (create/update) değerlendirdiği
-// için iletiler (istek zamanı, okuma/yazma, yol, kullanıcı) ile tekilleştirilir. Dinleyicilere giden sonraki
-// anlık görüntüler bu akışta görünmez (yalnızca dinlemenin başlangıcı görünür).
+// için yazımlar (istek zamanı, yol, kullanıcı) ile tekilleştirilir. Okumalarda request.time akışın açılış anıdır
+// (aynı akıştaki tüm okumalar aynı zamanı taşır); bu yüzden okumalar tekilleştirilmez ve zaman olarak iletinin
+// değerlendirme zamanı kullanılır. Dinleyicilere giden sonraki anlık görüntüler bu akışta görünmez (yalnızca
+// dinlemenin başlangıcı görünür).
 
 async function istekAkisiAc() {
   let port = 9150;
@@ -215,6 +217,7 @@ async function istekAkisiAc() {
     /* varsayılan port */
   }
   const istekler = new Map();
+  let sira = 0;
   const isle = (m) => {
     const rc = m?.rulesContext;
     if (!rc) return;
@@ -222,14 +225,14 @@ async function istekAkisiAc() {
     const rw = yontem === 'get' || yontem === 'list' ? 'oku' : 'yaz';
     const uid = rc.request?.mapValue?.fields?.auth?.mapValue?.fields?.uid?.stringValue || '';
     const yol = String(rc.path || '').replace('/databases/(default)/documents/', '');
-    const anahtar = `${rc.time}|${rw}|${yol}|${uid}`;
+    const anahtar = rw === 'yaz' ? `${rc.time}|${yol}|${uid}` : `oku-${++sira}`;
     const izin = m.outcome === 'allow';
     const onceki = istekler.get(anahtar);
     if (onceki) {
-      if (izin && !onceki.izin) Object.assign(onceki, { izin, yontem });
+      if (izin && !onceki.izin) Object.assign(onceki, { izin, yontem, sinif: sinifla(yol, yontem) });
       return;
     }
-    istekler.set(anahtar, { zaman: Date.parse(rc.time), rw, yontem, yol, sinif: sinifla(yol, yontem), uid, izin });
+    istekler.set(anahtar, { zaman: Date.parse(m.time || rc.time), rw, yontem, yol, sinif: sinifla(yol, yontem), uid, izin });
   };
   let ws;
   try {
