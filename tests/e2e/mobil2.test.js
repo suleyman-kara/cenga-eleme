@@ -651,7 +651,7 @@ test('[BULGU] onay bekleyenler listesi 320/360 px telefonda isimleri okunur gös
         const r = (el) => el && el.getBoundingClientRect();
         return {
           sw: document.documentElement.scrollWidth,
-          vw: innerWidth,
+          vw: document.documentElement.clientWidth, // innerWidth mobil öykünmede taşmayla büyür
           satirlar: Array.from(document.querySelectorAll('.liste-satir')).map((s) => {
             const ad = s.querySelector('.ad span:first-child');
             const rozet = r(s.querySelector('.rozet-uyari'));

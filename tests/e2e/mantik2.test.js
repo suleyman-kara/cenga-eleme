@@ -304,6 +304,40 @@ test('[BULGU] ağaç ekranındaki katılımcı, turnuva bitince kazanan açıkla
   }
 });
 
+test('[BULGU] ikinci yönetici cihazındaki eski "Devam et" dokunuşu başlamış oylamanın süresini baştan başlatmamalı', { ...atla, timeout: 90_000 }, async () => {
+  await sifirdan();
+  await eserleriTohumla(['p1', 'p2']);
+  const y1 = await telefon(tarayici);
+  const y2 = await telefon(tarayici);
+  try {
+    const sure = { introMs: 1500, voteMs: 20_000, resultMs: 2000 };
+    await turnuvaYaz(['p1', 'p2'], 'runD', { paused: true, phaseAt: gecmis(20_000) }, sure);
+    await yoneticiGir(y1);
+    await yoneticiGir(y2);
+    for (const y of [y1, y2]) await y.sayfa.getByRole('button', { name: 'Devam et' }).waitFor({ timeout: 15_000 });
+    // İkinci telefonun bağlantısı bir an gidiyor: ekranı "duraklatıldı" halinde kalır.
+    await y2.ctx.setOffline(true);
+    await bekle(500);
+    // Birinci telefondan devam: tanıtım biter, oylama başlar.
+    await y1.sayfa.getByRole('button', { name: 'Devam et' }).click();
+    const oy = await durumBekle((d) => d.phase === 'voting', 15_000);
+    const V = oy.phaseAt.toMillis();
+    // İkinci telefondaki yönetici, ekranda hâlâ gördüğü "Devam et"e dokunur; bağlantı az sonra döner.
+    await y2.sayfa.getByRole('button', { name: 'Devam et' }).click();
+    await bekle(300);
+    await y2.ctx.setOffline(false);
+    await bekle(4000);
+    const d = await durumOku();
+    assert.equal(d.matchKey, oy.matchKey);
+    assert.ok(
+      d.phase !== 'voting' || d.phaseAt.toMillis() === V,
+      `oylama ${new Date(V).toISOString()} başlamıştı; eski "Devam et" yazımı başlangıcı ${d.phaseAt.toMillis() - V} ms ileri aldı (oylama süresi uzadı, katılımcı sayaçları baştan başladı)`,
+    );
+  } finally {
+    await kapatHepsi(y1, y2);
+  }
+});
+
 test('ad doğrulaması istemci ve sunucuda tutarlı: tek emoji ad ya kabul edilir ya da "en az 2 harf" uyarısı alır', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);

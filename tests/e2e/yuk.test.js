@@ -314,7 +314,7 @@ async function baytOlcer(t) {
     if (!r?.sinif) return;
     const b = e.encodedDataLength || e.dataLength || 0;
     r.bayt += b;
-    parcalar.push([Date.now(), r.sinif, b]);
+    parcalar.push([Date.now(), r.sinif, b, e.requestId, e.encodedDataLength, e.dataLength]);
   });
   cdp.on('Network.loadingFinished', (e) => {
     const r = istekler.get(e.requestId);
@@ -327,6 +327,9 @@ async function baytOlcer(t) {
     cdp,
     kisitla: (bps) => cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: bps, uploadThroughput: 60_000 }),
     /** [bas, son) aralığında gelen baytlar ve başlayan istekler: hosting / saat / firestore / auth. */
+    hata(bas, son) {
+      return parcalar.filter(([z, s, b]) => z >= bas && z < son && s === 'firestore' && b > 20000).map(([z, , b, id, enc, dec]) => `${z - bas}:${id}:${enc}/${dec}`);
+    },
     ozet(bas = 0, son = Infinity) {
       const o = { hosting: 0, hostingIstek: 0, saat: 0, saatIstek: 0, firestore: 0, firestoreIstek: 0, auth: 0, authIstek: 0 };
       for (const [z, s, b] of parcalar) if (z >= bas && z < son) o[s] += b;
@@ -937,8 +940,11 @@ test(
       await kosulBekle(() => nodeKisiler.every((k) => k.ben?.approved === true && k.ekran === 'lobi'), 15_000, 'Node katılımcıları onaylı lobide');
       const lobiBitti = Date.now();
 
-      // Kısıtlı tarayıcı: salon Wi-Fi'sinin adil payı (turnuva başında herkes aynı anda indirir).
+      // Kısıtlı tarayıcı: salon Wi-Fi'sinin adil payı (turnuva başında herkes aynı anda indirir). Açık kalan
+      // Firestore kanalı kısıtlamadan etkilenmediği için sayfa kısıtlama altında yeniden yüklenir.
       await olc2.kisitla(KISITLI_BPS);
+      await t2.sayfa.reload();
+      await t2.sayfa.getByText('Onaylandın').waitFor({ timeout: 60_000 });
 
       // ── Turnuva ──
       donguler.push(tarayiciOyDongusu(t1, tohumlu(TOHUM + 1001), ortak), tarayiciOyDongusu(t2, tohumlu(TOHUM + 1002), ortak));
@@ -1029,6 +1035,7 @@ test(
           tarayici2Kisitli: { lobi: olc2.ozet(0, lobiBitti), turnuva: olc2.ozet(baslangic, bitis) },
         },
       };
+      if (process.env.YUK_HATA_AYIKLA) console.log('PARCALAR', JSON.stringify(olc1.hata(baslangic, bitis)));
       olcumYaz(GERCEK ? 'gercek' : 'ana', olcum);
       console.log(`\n── YÜK ÖLÇÜMÜ ──\n${JSON.stringify({ ...olcum, sure: { ...olcum.sure, fazlar: undefined } }, null, 1)}`);
 
