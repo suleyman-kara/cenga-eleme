@@ -85,8 +85,8 @@ export function model(p, olcum) {
   const toplam = satirlar.reduce((t, s) => ({ okuma: t.okuma + s.okuma, yazma: t.yazma + s.yazma, cikis: t.cikis + s.cikis }), { okuma: 0, yazma: 0, cikis: 0 });
 
   // Hosting: ilk yükleme (sıkıştırılmış tahmin) + saat/nabız HEAD istekleri.
-  const ilkYukleme = olcum?.ag?.tarayici1?.lobi?.hosting ? olcum.ag.tarayici1.lobi.hosting : 1_350_000;
-  const sikistirilmis = Math.round(ilkYukleme * 0.42); // JS/CSS gzip ~%25-30, woff2 sıkışmaz (~210 KB)
+  // Ölçüm varsa tarayıcının Hosting emülatöründen aldığı tel boyutu (gzip'li) kullanılır; yoksa ham 1,35 MB'ın ~%42'si.
+  const sikistirilmis = olcum?.ag?.tarayici1?.lobi?.hosting || Math.round(1_350_000 * 0.42);
   const headBayt = olcum?.ag?.tarayici1?.turnuva?.saatIstek ? olcum.ag.tarayici1.turnuva.saat / olcum.ag.tarayici1.turnuva.saatIstek : 900;
   const headSaatlik = 3600 / 5 + 200; // app.js:236 nabız 5 sn + clock.js saat eşitleme (~10 istek / 3 dk)
   const hosting = {
@@ -228,12 +228,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const kb = olcum.okuma.nodeKisiBasi;
     console.log(`\n═══ Model ↔ ölçüm (test: ${a.KISI} Node + 2 tarayıcı, ${a.ESER} eser, 1 turnuva) — Node katılımcısı başına ═══`);
     console.log(`durum dinleyicisi: ölçülen ${kb.durumOkuma} · model ${1 + m.W} (ilk + ${m.W} yazım)`);
-    console.log(`lobi dinleyicisi: ölçülen ${kb.lobiOkuma} (ilk lobi) · model ≈ ${2 * K} (K katılım + K onay); sıfırlama sonrası ölçülen ${olcum.okuma.lobiSifirlamaKisiBasi} · model ${K}`);
+    console.log(`lobi dinleyicisi: ölçülen ${kb.lobiOkuma} (ilk lobi) · model ≈ ${2 * K} (K katılım + K onay); sıfırlama sonrası ölçülen ${olcum.okuma.lobiSifirlamaKisiBasi} · model 0 (SDK devam jetonu; sayfa yenilenmişse ${K})`);
     console.log(`tam boy görsel: ölçülen ${kb.gorselOkuma} okuma, ${(kb.gorselBayt / MB).toFixed(1)} MB · model ${a.ESER} okuma, ${((a.ESER * a.GORSEL_KB * KB) / MB).toFixed(1)} MB`);
     console.log(`kendi oyunu okuma: ölçülen ${kb.oyOkuma} · model ${M} + oy vermeyenler`);
     console.log(`kural okuması (katılım 1 + oy başına 2): ölçülen ${kb.kuralOkuma}`);
     console.log(`durum belgesi: ${olcum.okuma.durumBelgesiBayt} B (${a.ESER} eser) → 30 eser için ≈ ${durumBoyutu(30, olcum)} B`);
-    if (olcum.okuma.istekAkisi) console.log(`emülatör istek akışı (turnuva, yönetici): ${JSON.stringify(olcum.okuma.istekAkisi.turnuva.yonetici)}`);
+    if (olcum.okuma.istekAkisi) {
+      const ia = olcum.okuma.istekAkisi.turnuva;
+      // Emülatör, doküman dinleyicisine giden her anlık görüntüde "get" kuralını yeniden değerlendirir: sunucu tarafı sayım.
+      console.log(`emülatör (sunucu tarafı): Node katılımcılarına durum teslimi ${ia.node?.['get state']} · model ${a.KISI} × ${m.W} = ${a.KISI * m.W}`);
+      console.log(`emülatör (sunucu tarafı): Node görsel okuması ${ia.node?.['get paintings']} · model ${a.KISI} × ${a.ESER} = ${a.KISI * a.ESER}; kendi oyu okuması ${ia.node?.['get votes']}; kabul/ret oy ${ia.node?.['create votes']}/${ia.node?.['create votes (ret)']}`);
+      console.log(`emülatör istek akışı (turnuva, yönetici): ${JSON.stringify(ia.yonetici)} (get state = ${m.W} teslim + ${m.W} tx.get; list votes = ${a.ESER - 1} oy listesi + sayaç sorguları)`);
+    }
     console.log(`tarayıcı ağ (turnuva): ${JSON.stringify(olcum.ag.tarayici1.turnuva)} · ilk yükleme (lobi): ${JSON.stringify(olcum.ag.tarayici1.lobi)}`);
   }
 }
