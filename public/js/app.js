@@ -130,6 +130,8 @@ function ciz() {
 
 function cizHemen() {
   agactanDon();
+  // Yöneticiye turnuva ağacında boyayan adları da gösterilir (yalnızca yönetici okuyabilir).
+  c.adlar = c.yonetici && Y.yon.sanatcilar ? new Map(Y.yon.sanatcilar.map((e) => [e.id, e.ad])) : null;
   const [anahtar, fabrika, tema] = gorunumSec();
   document.body.dataset.theme = tema;
   if (anahtar !== aktifAnahtar) {
@@ -142,6 +144,15 @@ function cizHemen() {
     aktifAnahtar = anahtar;
     aktif = fabrika(kok, c, eylem) || {};
     window.scrollTo(0, 0);
+    // Ekran okuyucular yeni ekranı duyursun: odağı ekranın başlığına taşı (giriş alanı olan ekranlar hariç).
+    const odak = document.activeElement;
+    if (!odak || odak === document.body || !kok.contains(odak)) {
+      const baslik = kok.querySelector('h1');
+      if (baslik) {
+        baslik.setAttribute('tabindex', '-1');
+        baslik.focus({ preventScroll: true });
+      }
+    }
   } else {
     aktif?.guncelle?.(c);
   }
@@ -150,14 +161,29 @@ function cizHemen() {
   uyanikTut(katilimciBekliyor || (c.yonetici && s?.status === 'running'));
 }
 
-/** Ağaç ekranındaki katılımcıyı yeni oylama başlayınca oylamaya geri götürür. */
+/**
+ * Ağaç ekranındaki katılımcıyı yeni oylama başlayınca oylamaya, turnuva bitince kazanan ekranına götürür.
+ * Yalnızca durum değiştiği anda çalışır; ağacı sonradan kendisi açan kişiyi yönlendirmez.
+ */
 let sonOylama = null;
+let oncekiDurum = undefined;
 function agactanDon() {
   const s = c.oyun;
-  if (s?.status !== 'running' || s.phase !== 'voting') return;
-  if (s.matchKey === sonOylama) return;
+  const durum = s ? `${s.status}:${s.runId}` : null;
+  const bittiYeni = s?.status === 'finished' && oncekiDurum !== undefined && oncekiDurum !== durum;
+  oncekiDurum = durum;
+  if (c.rota !== '/agac' || c.yonetici) {
+    if (s?.status === 'running' && s.phase === 'voting') sonOylama = s.matchKey;
+    return;
+  }
+  if (bittiYeni) {
+    history.replaceState(null, '', '#/');
+    c.rota = '/';
+    return;
+  }
+  if (s?.status !== 'running' || s.phase !== 'voting' || s.matchKey === sonOylama) return;
   sonOylama = s.matchKey;
-  if (c.rota === '/agac' && c.ben && c.ben.approved === true) {
+  if (c.ben && c.ben.approved === true) {
     history.replaceState(null, '', '#/');
     c.rota = '/';
     bildir('Oylama başladı!');
@@ -186,54 +212,62 @@ document.body.append(serit);
 let onbellekten = false;
 let nabizKayip = false;
 let seritZamani = null;
+function seritGoster(acik) {
+  serit.hidden = !acik;
+  document.body.classList.toggle('baglanti-yok', acik);
+}
 function seritGuncelle() {
   const kopuk = !navigator.onLine || onbellekten || nabizKayip;
   if (!kopuk) {
     clearTimeout(seritZamani);
     seritZamani = null;
-    serit.hidden = true;
+    seritGoster(false);
     return;
   }
   if (!navigator.onLine) {
-    serit.hidden = false;
+    seritGoster(true);
     return;
   }
   if (!seritZamani && serit.hidden) {
     seritZamani = setTimeout(() => {
       seritZamani = null;
-      if (onbellekten || nabizKayip || !navigator.onLine) serit.hidden = false;
+      if (onbellekten || nabizKayip || !navigator.onLine) seritGoster(true);
     }, 3500);
   }
 }
 window.addEventListener('online', seritGuncelle);
 window.addEventListener('offline', seritGuncelle);
 
-// Nabız: Wi-Fi "bağlı" görünüp internet yokken Firestore bunu geç fark eder. Siteye 5 sn'de bir
-// küçük bir HEAD isteği atarız; yanıt gelmezse şerit görünür.
+// Nabız: Wi-Fi "bağlı" görünüp internet yokken Firestore bunu geç fark eder. Siteye 8 sn'de bir
+// küçük bir HEAD isteği atarız. Ağ hatası (istek hemen düşer) şeridi hemen gösterir; yalnızca yavaş
+// yanıt (5 sn zaman aşımı) ise üst üste iki kez olursa gösterir: kalabalık Wi-Fi'de yanlış alarm olmasın.
+let yavasSayisi = 0;
 async function nabiz() {
   if (document.visibilityState !== 'visible') return;
   const iptal = new AbortController();
-  const zaman = setTimeout(() => iptal.abort(), 3000);
-  let tamam = false;
+  const zaman = setTimeout(() => iptal.abort(), 5000);
+  let durum = 'tamam';
   try {
     const r = await fetch(`/saat.txt?n=${Date.now()}`, { method: 'HEAD', cache: 'no-store', signal: iptal.signal });
-    tamam = r.ok;
+    if (!r.ok) durum = 'hata';
   } catch {
-    tamam = false;
+    durum = iptal.signal.aborted ? 'yavas' : 'hata';
   } finally {
     clearTimeout(zaman);
   }
-  if (nabizKayip === !tamam) return;
-  nabizKayip = !tamam;
+  yavasSayisi = durum === 'yavas' ? yavasSayisi + 1 : 0;
+  const kayip = durum === 'hata' || yavasSayisi >= 2;
+  if (nabizKayip === kayip) return;
+  nabizKayip = kayip;
   if (nabizKayip) {
     clearTimeout(seritZamani);
     seritZamani = null;
-    serit.hidden = false;
+    seritGoster(true);
   } else {
     seritGuncelle();
   }
 }
-setInterval(nabiz, 5000);
+setInterval(nabiz, 8000);
 
 // ───────── Dinleyiciler ─────────
 

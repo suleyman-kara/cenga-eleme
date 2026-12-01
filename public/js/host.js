@@ -3,7 +3,7 @@
 // Her geçiş bir işlemle (transaction) yapılır ve sunucudaki güncel durum yeniden kontrol edilir;
 // bu yüzden iki cihaz aynı anda açık olsa ya da aynı adım iki kez denense de sonuç bozulmaz.
 
-import { db, doc, getDoc, getDocs, collection, runTransaction, serverTimestamp, getCountFromServer } from './firebase.js';
+import { db, doc, getDoc, getDocsFromServer, collection, runTransaction, serverTimestamp, getCountFromServer } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
 import { kapanisDurumu, ilerlemeDurumu } from './bracket.js';
 
@@ -115,9 +115,14 @@ async function oylamaBaslat(s) {
   });
 }
 
-/** Kapanmış bir oylamada yalnızca onaylı katılımcıların oylarını sayar. */
+/**
+ * Kapanmış bir oylamada yalnızca onaylı katılımcıların oylarını sayar.
+ * Her zaman sunucudan okunur: bağlantı yokken önbellekten (boş) sonuç dönüp maçın 0–0 kurayla
+ * belirlenmesini önler; bağlantı yoksa hata fırlatılır ve döngü az sonra yeniden dener.
+ */
 export async function oySayilari(matchKey, onaylilar) {
-  const q = await getDocs(collection(db, 'matches', matchKey, 'votes'));
+  const q = await getDocsFromServer(collection(db, 'matches', matchKey, 'votes'));
+  if (q.metadata && q.metadata.fromCache) throw Object.assign(new Error('Oylar sunucudan okunamadı.'), { code: 'unavailable' });
   let va = 0;
   let vb = 0;
   q.forEach((d) => {

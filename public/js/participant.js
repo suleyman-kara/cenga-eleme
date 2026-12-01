@@ -2,7 +2,7 @@
 
 import { db, doc, getDoc, setDoc, collection, onSnapshot, serverTimestamp } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
-import { h, ikon, yildiz, serit, cerceve, kucukEser, bildir, titret, yuzde, harfeYonelme, adTemizle, turaYonelme, kisaTurAdi } from './ui.js';
+import { h, ikon, yildiz, serit, cerceve, kucukEser, bildir, titret, yuzde, harfeYonelme, adTemizle, adGecerli, turaYonelme, kisaTurAdi } from './ui.js';
 import { eserGorseli, onYukle, kucukResimler, oyum, oyYaz, sunucudakiOyum, yerelOku, yerelYaz } from './store.js';
 import { siradaki, turIciSira, kazananEser } from './bracket.js';
 import { KAPANIS_PAYI } from './host.js';
@@ -42,6 +42,22 @@ function onumuzdekileriYukle(s, adet = 3) {
       say++;
     }
   }
+}
+
+/** Onay bekleyen katılımcıya ekranın üstünde gösterilen küçük rozet. */
+function onayRozeti() {
+  const el = h('span', { class: 'rozet rozet-cumle rozet-uyari-buyuk', hidden: true, role: 'status' }, 'Katıldın · onay bekleniyor');
+  return {
+    el,
+    guncelle(c) {
+      el.hidden = !c.ben || c.ben.approved === true;
+    },
+  };
+}
+
+/** Aynı eşleşmenin en güncel durumu (ör. devam edilince phaseAt yenilenir). */
+function guncelDurum(c, s) {
+  return c.oyun && c.oyun.matchKey === s.matchKey ? c.oyun : s;
 }
 
 /** Duraklatma ya da yönetici telefonu beklenirken gösterilen bilgi. */
@@ -115,6 +131,7 @@ export function katilEkrani(kok, c, eylem) {
     if (gonderiyor) return;
     const ad = adTemizle(girdi.value);
     if (ad.length < 2) return hataGoster('Adını yaz, en az 2 harf.');
+    if (!adGecerli(ad)) return hataGoster("Adında yalnızca harf, rakam, boşluk ve . ' - kullan.");
     hataGoster('');
     gonderiyor = true;
     buton.disabled = true;
@@ -191,7 +208,13 @@ export function lobiEkrani(kok, c) {
   const kapali = h('p', { class: 'not', hidden: true }, 'Yeni katılım kapalı. Sen zaten içeridesin.');
   let kisiler = [];
 
-  const durdur = onSnapshot(
+  // Liste yalnızca katılmış kişilere açık: katılım sunucuya ulaşmadan dinleme reddedilebilir; yeniden dene.
+  let durdurucu = null;
+  let yenidenZamani = null;
+  let bitti = false;
+  const dinle = () => {
+    if (bitti) return;
+    durdurucu = onSnapshot(
     collection(db, 'participants'),
     (q) => {
       kisiler = [];
@@ -202,8 +225,19 @@ export function lobiEkrani(kok, c) {
       kisiler.sort((x, y) => x.t - y.t);
       ciz();
     },
-    (e) => console.warn('Katılımcılar okunamadı', e),
+    (e) => {
+      console.warn('Katılımcılar okunamadı', e);
+      clearTimeout(yenidenZamani);
+      yenidenZamani = setTimeout(dinle, 2000);
+    },
   );
+  };
+  dinle();
+  const durdur = () => {
+    bitti = true;
+    clearTimeout(yenidenZamani);
+    durdurucu?.();
+  };
 
   function ciz() {
     sayiKisi.textContent = String(kisiler.length);
@@ -273,6 +307,7 @@ export function lobiEkrani(kok, c) {
 
 export function turEkrani(kok, c) {
   const s = c.oyun;
+  const onay = onayRozeti();
   const { m, tur } = eslesmeBilgisi(s);
   const R = s.bracket.R;
   const y = yildiz('buyuk', '3');
@@ -299,6 +334,10 @@ export function turEkrani(kok, c) {
         h('p', { class: 'etiket', style: { color: 'var(--safran)' } }, `Tur ${m.r} / ${R}`),
         h('h1', { class: 'manset' }, tur.ad),
         h('p', { class: 'govde soluk' }, `${tur.gercek} eşleşme · ${tur.eser} eser yarışıyor`),
+        m.r === 1 && s.bracket.bay > 0 && s.bracket.turlar[1]
+          ? h('p', { class: 'kucuk soluk' }, `${s.bracket.bay} eser doğrudan ${turaYonelme(s.bracket.turlar[1].ad)} geçti.`)
+          : null,
+        onay.el,
       ),
       h('div', { class: 'tur-yildiz', role: 'timer', 'aria-label': 'İlk eşleşmeye kalan süre' }, y.el),
       h('div', { class: 'yigin ortada' }, ust, alt),
@@ -308,16 +347,19 @@ export function turEkrani(kok, c) {
   );
 
   function tik() {
-    const kalan = ms(s.phaseAt) + s.introMs - sunucuSimdi();
-    const paused = c.oyun?.paused;
-    bekleme.goster(kalan < -1500 && paused ? 'ara' : kalan < -HOST_GECIKME ? 'host' : null);
-    y.yaz(String(Math.max(1, Math.ceil(kalan / 1000))));
+    const g = guncelDurum(c, s);
+    const kalan = ms(g.phaseAt) + g.introMs - sunucuSimdi();
+    bekleme.goster(kalan < -1500 && g.paused ? 'ara' : kalan < -HOST_GECIKME && !g.paused ? 'host' : null);
+    y.yaz(String(Math.max(1, Math.min(Math.ceil(g.introMs / 1000), Math.ceil(kalan / 1000)))));
   }
+  onay.guncelle(c);
   tik();
   return {
     tik,
     guncelle(c2) {
       c = c2;
+      onay.guncelle(c2);
+      tik();
     },
   };
 }
@@ -366,6 +408,7 @@ export function oylamaEkrani(kok, c) {
     h(
       'main',
       { class: 'ekran sabit oylama' },
+      h('h1', { class: 'gizli-metin' }, `${tur.ad}, eşleşme ${sira} / ${toplam}: beğendiğin esere oy ver`),
       h(
         'div',
         { class: 'ust-satir' },
@@ -462,12 +505,12 @@ export function oylamaEkrani(kok, c) {
     karoB.disabled = kilitli;
     karoA.classList.toggle('secili', secim === 'a');
     karoB.classList.toggle('secili', secim === 'b');
-    karoA.classList.toggle('sonuk', (secim && secim !== 'a') || (bitti && !secim));
-    karoB.classList.toggle('sonuk', (secim && secim !== 'b') || (bitti && !secim));
+    karoA.classList.toggle('sonuk', (secim && secim !== 'a') || (bitti && !secim) || (!secim && !onayli()));
+    karoB.classList.toggle('sonuk', (secim && secim !== 'b') || (bitti && !secim) || (!secim && !onayli()));
     rozetA.hidden = kabul !== 'a';
     rozetB.hidden = kabul !== 'b';
     if (bitti) {
-      const gecikme = s.phase === 'voting' && k < -(KAPANIS_PAYI + HOST_GECIKME);
+      const gecikme = (s.phase === 'voting' || s.phase === 'closing') && k < -(KAPANIS_PAYI + HOST_GECIKME);
       altYaz(gecikme ? 'host' : kabul ? 'bitti-verdi' : 'bitti');
     } else if (gonderiliyor) altYaz('gonderiliyor');
     else if (kabul) altYaz('verdi');
@@ -489,6 +532,7 @@ export function oylamaEkrani(kok, c) {
 
 export function sonucEkrani(kok, c) {
   const s = c.oyun;
+  const onay = onayRozeti();
   const { m, tur, sira, toplam } = eslesmeBilgisi(s);
   const w = m.w || 'a';
   const l = w === 'a' ? 'b' : 'a';
@@ -527,8 +571,8 @@ export function sonucEkrani(kok, c) {
   const bekleme = beklemeMesaji();
 
   const baslik = m.tie
-    ? h('div', { class: 'yigin', style: { gap: '4px' } }, h('div', { class: 'sonuc-baslik' }, h('span', { class: `harf-kare buyuk ${w}` }, w.toUpperCase()), h('h1', { class: 'manset' }, 'kazandı')), h('p', { class: 'kucuk soluk' }, 'Oylar eşitti; kazanan kurayla belirlendi.'))
-    : h('div', { class: 'sonuc-baslik' }, h('span', { class: `harf-kare buyuk ${w}` }, w.toUpperCase()), h('h1', { class: 'manset' }, 'kazandı'));
+    ? h('div', { class: 'yigin sonuc-ust', style: { gap: '4px' } }, h('div', { class: 'sonuc-baslik' }, h('span', { class: `harf-kare buyuk ${w}` }, w.toUpperCase()), h('h1', { class: 'manset' }, 'kazandı')), h('p', { class: 'kucuk soluk' }, 'Oylar eşitti; kazanan kurayla belirlendi.'))
+    : h('div', { class: 'sonuc-baslik sonuc-ust' }, h('span', { class: `harf-kare buyuk ${w}` }, w.toUpperCase()), h('h1', { class: 'manset' }, 'kazandı'));
 
   kok.append(
     h(
@@ -540,6 +584,7 @@ export function sonucEkrani(kok, c) {
         h('div', { class: 'yigin', style: { gap: '2px' } }, h('p', { class: 'etiket' }, `${tur.ad} · ${sira} / ${toplam}`), h('p', { class: 'kucuk', style: { fontSize: '16px', fontWeight: '800' } }, 'Sonuç')),
         agacButonu(),
       ),
+      onay.el,
       baslik,
       h(
         'div',
@@ -549,7 +594,7 @@ export function sonucEkrani(kok, c) {
       ),
       h(
         'div',
-        { class: 'yigin' },
+        { class: 'yigin oran-blok' },
         h('div', { class: 'oran', role: 'img', 'aria-label': `A yüzde ${pa}, B yüzde ${pb}` }, h('span', { class: 'a', style: { flexGrow: String(Math.max(pa, 3)) } }), h('span', { class: 'b', style: { flexGrow: String(Math.max(pb, 3)) } })),
         h(
           'div',
@@ -571,21 +616,25 @@ export function sonucEkrani(kok, c) {
   );
 
   function tik() {
-    const gecen = sunucuSimdi() - ms(s.phaseAt);
-    const kalan = s.resultMs - gecen;
-    ilerlemeCubugu.style.width = `${Math.max(0, Math.min(100, (gecen / s.resultMs) * 100))}%`;
-    bekleme.goster(kalan < -2500 && c.oyun?.paused ? 'ara' : kalan < -HOST_GECIKME ? 'host' : null);
+    const g = guncelDurum(c, s);
+    const gecen = sunucuSimdi() - ms(g.phaseAt);
+    const kalan = g.resultMs - gecen;
+    ilerlemeCubugu.style.width = `${Math.max(0, Math.min(100, (gecen / g.resultMs) * 100))}%`;
+    bekleme.goster(kalan < -2500 && g.paused ? 'ara' : kalan < -HOST_GECIKME && !g.paused ? 'host' : null);
     let metin;
     if (!sonraki) metin = 'Kazanan açıklanıyor…';
     else if (sonraki.r !== m.r) metin = `Sıradaki tur: ${s.bracket.turlar[sonraki.r - 1].ad}`;
     else metin = kalan > 0 ? `Sıradaki eşleşme ${Math.ceil(kalan / 1000)} sn` : 'Sıradaki eşleşme geliyor…';
     if (geriSayim.textContent !== metin) geriSayim.textContent = metin;
   }
+  onay.guncelle(c);
   tik();
   return {
     tik,
     guncelle(c2) {
       c = c2;
+      onay.guncelle(c2);
+      tik();
     },
   };
 }
@@ -671,6 +720,13 @@ export function agacEkrani(kok, c) {
   let kucukler = new Map();
   let secili = null;
 
+  /** Küçük resim; yöneticiye boyayanın adını da gösterir (katılımcılar hiçbir zaman görmez). */
+  function eserSutunu(id, sinif) {
+    const resim = kucukEser(id ? kucukler.get(id) || '' : null, sinif);
+    const ad = id && c.adlar ? c.adlar.get(id) : null;
+    return ad ? h('div', { class: 'eser-sutun' }, resim, h('span', { class: 'eser-adi' }, ad)) : resim;
+  }
+
   function varsayilanTur() {
     if (!s?.bracket) return 1;
     if (s.status === 'running' && s.cur !== null && s.cur !== undefined) return s.bracket.eslesmeler[s.cur].r;
@@ -703,7 +759,7 @@ export function agacEkrani(kok, c) {
       if (m.r !== secili || m.bye) return;
       no++;
       const bitti = !!m.w;
-      const canli = s.status === 'running' && idx === s.cur;
+      const canli = s.status === 'running' && idx === s.cur && s.phase !== 'result';
       const sinifA = bitti ? (m.w === 'a' ? 'kazanan-a' : 'elendi') : '';
       const sinifB = bitti ? (m.w === 'b' ? 'kazanan-b' : 'elendi') : '';
       let orta;
@@ -715,9 +771,9 @@ export function agacEkrani(kok, c) {
           'div',
           { class: `mac-satir${canli ? ' canli' : ''}` },
           h('span', { class: 'no' }, String(no)),
-          kucukEser(m.a ? kucukler.get(m.a) || '' : null, sinifA),
+          eserSutunu(m.a, sinifA),
           h('div', { class: 'orta' }, orta),
-          kucukEser(m.b ? kucukler.get(m.b) || '' : null, sinifB),
+          eserSutunu(m.b, sinifB),
         ),
       );
     });
@@ -742,7 +798,7 @@ export function agacEkrani(kok, c) {
       h(
         'div',
         { class: 'ust-satir', style: { justifyContent: 'flex-start', marginLeft: '-8px' } },
-        h('a', { class: 'btn-ikon', href: '#/', 'aria-label': 'Geri' }, ikon('geri', 22, 2.2)),
+        h('a', { class: 'btn-ikon', href: c.yonetici ? '#/yonetim' : '#/', 'aria-label': 'Geri' }, ikon('geri', 22, 2.2)),
         h('div', { class: 'yigin', style: { gap: '2px' } }, h('h1', { class: 'baslik' }, 'Turnuva ağacı'), altBaslik),
       ),
       sekmeler,
@@ -754,6 +810,7 @@ export function agacEkrani(kok, c) {
   return {
     guncelle(c2) {
       const onceki = s?.bracket?.eslesmeler?.length;
+      c = c2;
       s = c2.oyun;
       if (s?.bracket?.eslesmeler?.length !== onceki) resimleriAl();
       ciz();

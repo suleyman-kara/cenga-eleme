@@ -53,6 +53,7 @@ async function ornek() {
 async function olc() {
   let onceki = null;
   let enHizli = null;
+  let enYavas = null;
   const bitis = Date.now() + 7000;
   while (Date.now() < bitis) {
     let s;
@@ -65,6 +66,7 @@ async function olc() {
     }
     const sure = s.t1 - s.t0;
     if (sure > EN_FAZLA_GIDIS_DONUS) {
+      if (!enYavas || sure < enYavas.t1 - enYavas.t0) enYavas = s;
       onceki = null;
     } else {
       if (!enHizli || sure < enHizli.t1 - enHizli.t0) enHizli = s;
@@ -80,8 +82,9 @@ async function olc() {
     }
     await bekle(ARALIK);
   }
+  if (!enHizli && enYavas) enHizli = enYavas;
   if (enHizli) {
-    // Saniyenin ortası varsayımı.
+    // Saniyenin ortası varsayımı (yavaş örnekte hata payı daha geniştir ama yine de sınırlıdır).
     return { fark: enHizli.sn + 500 - (enHizli.t0 + enHizli.t1) / 2, hata: 500 + (enHizli.t1 - enHizli.t0) / 2 };
   }
   return null;
@@ -97,8 +100,11 @@ export function saatEsitle(zorla = false) {
       if (sonuc) {
         sonOlcum = Date.now();
         ardisikBasarisiz = 0;
-        // Daha dar hatalı (ya da benzer) ölçüm gelirse onu kullan.
-        if (sonuc.hata <= enIyiHata + 150 || !olculdu) {
+        // Daha dar hatalı (ya da benzer) ölçüm gelirse onu kullan. Yeni ölçüm eskisiyle iki hata
+        // payının toplamından fazla çelişiyorsa telefon saati değişmiştir (ör. otomatik saat düzeltmesi):
+        // eski ölçüm artık geçersizdir.
+        const celiski = olculdu && Math.abs(sonuc.fark - fark) > sonuc.hata + enIyiHata;
+        if (sonuc.hata <= enIyiHata + 150 || !olculdu || celiski) {
           fark = sonuc.fark;
           enIyiHata = sonuc.hata;
           olculdu = true;

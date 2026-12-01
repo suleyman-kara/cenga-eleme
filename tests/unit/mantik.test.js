@@ -228,6 +228,7 @@ export const setDoc = (r, v, o) => S().setDoc(r, v, o);
 export const runTransaction = (_db, fn) => S().runTransaction(fn);
 export const getCountFromServer = (q) => S().getCountFromServer(q);
 export const getDocs = (q) => S().getDocs(q);
+export const getDocsFromServer = (q) => S().getDocs(q);
 `;
 const SAHTE_URL = `data:text/javascript,${encodeURIComponent(SAHTE_FIREBASE)}`;
 
