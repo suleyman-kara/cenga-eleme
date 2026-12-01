@@ -37,12 +37,12 @@ tests/                  birim, kural ve uçtan uca testler
    - **Email/Password** (yönetici için)
 5. **Authentication** > *Users* > *Add user* ile yönetici hesabını aç (e-posta + şifre). Listede bu hesabın **User UID** değerini kopyala.
 6. **Hosting** > *Get started* ile Hosting'i bir kez etkinleştir (adımları "İleri" ile geçmen yeterli).
-7. `firestore.rules` dosyasında şu satırdaki değeri kopyaladığın UID ile değiştir:
+7. Yönetici UID'si `firestore.rules` içinde zaten ayarlı; başka bir proje/hesap kullanırsan şu satırdaki değeri kopyaladığın UID ile değiştir:
    ```
    return 'YONETICI-UID-BURAYA';
    ```
    UID'yi bulamazsan önemli değil: yayınladıktan sonra `/#/yonetim` adresinden giriş yap. Uygulama "Bu hesap yönetici değil" der ve UID'ni kopyalama butonuyla gösterir; onu yazıp yeniden yayınla.
-8. `.firebaserc` dosyasında `firebase-proje-kimligin` yazan yere proje kimliğini yaz (konsolda *Project settings* > *Project ID*).
+8. Proje kimliği `.firebaserc` içinde zaten ayarlı; başka bir proje kullanırsan `.firebaserc` dosyasındaki kimliği değiştir (konsolda *Project settings* > *Project ID*).
 9. Terminalde bu klasördeyken:
    ```bash
    npm install
@@ -77,7 +77,7 @@ Bu komut Hosting'i, Firestore kurallarını ve indeksleri birlikte yükler. Adre
 6. **Duraklat** o anki eşleşmeyi bitirir ve sonra bekler; **Devam et** ile sürer. Acil durumda canlı ekranın altındaki **Turnuvayı iptal et** turnuvayı lobiye döndürür.
 7. Bitince kazanan herkesin ekranında açıklanır. Yeni bir tur oynatmak için **Yeni turnuva için sıfırla** (eserler ve katılımcılar kalır).
 
-Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser yaklaşık 6–7 dakika sürer.
+Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser ≈ 7 dk, 30 eser ≈ 8–8,5 dk sürer.
 
 ## Nasıl çalışır
 
@@ -88,9 +88,9 @@ Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser yakla
   - Kurallar ayrıca şunları denetler: oy o anki eşleşmeye ait olmalı, oylama fazında verilmeli, süre (+1 sn tolerans) dolmamış olmalı, oy veren yönetici tarafından onaylanmış bir katılımcı olmalı.
 - **Kapanış ve sayım:** kurallar, oylama süresi dolmadan oylamanın kapatılmasına izin vermez. Yönetici telefonu önce oylamayı kapatır (bundan sonra oy kabul edilmez), sonra oyları **doğrudan sunucudan** okuyup yalnızca onaylı katılımcıların oylarını sayar. Bağlantı o an koptuysa sayım bekler; yerel önbellekten eksik sonuç yazılmaz. Sonuç, telefonun saatinin doğruluğuna bağlı değildir.
 - **Adlar:** katılımcı adı 2–24 karakterdir; harf, rakam, tek boşluk ve `. ' -` kullanılabilir. Emoji, simge, görünmez karakter ve HTML kabul edilmez. Kural hem formda hem de sunucuda (`firestore.rules`) denetlenir.
-- **Fotoğraflar** Firestore'da JPEG olarak tutulur (telefonda en uzun kenar 1080 px'e küçültülür, arka plan iş parçacığında). Firebase Storage ücretli plan gerektirdiği için kullanılmaz. Fotoğraflar tek tek okunabilir; toplu listeleme yalnızca yöneticiye açıktır.
+- **Fotoğraflar** Firestore'da JPEG olarak tutulur (telefonda tam boy fotoğraf en uzun kenar 800 px'e, yaklaşık 150 KB'a küçültülür; eskiden 1080 px idi. İşlem arka plan iş parçacığında yapılır). Firebase Storage ücretli plan gerektirdiği için kullanılmaz. Fotoğraflar tek tek okunabilir; toplu listeleme yalnızca yöneticiye açıktır.
 - **Boyayan adları** `artists` koleksiyonundadır ve yalnızca yönetici okuyabilir. Kazananın adı, turnuva bitince durum belgesine yazılır.
-- **Ücretsiz plan:** 30 kişi ve 30 eserlik bir turnuva birkaç bin okuma/yazma yapar. Günlük ücretsiz sınır 50.000 okuma ve 20.000 yazmadır.
+- **Ücretsiz plan:** 30 kişi ve 30 eserlik bir etkinlik yaklaşık 17–24 bin okuma (günlük ücretsiz 50.000'in yarısından az) ve yaklaşık 2 bin yazma yapar. Günlük ücretsiz sınır 50.000 okuma ve 20.000 yazmadır.
 
 ## Bilinen sınırlar
 

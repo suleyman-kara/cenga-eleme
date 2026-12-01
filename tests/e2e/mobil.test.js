@@ -867,7 +867,7 @@ test('kamera yolu: EXIF yönü, PNG/WebP ve çift dokunuşla kaydet tek eser ür
   const exif = kayitlar[0];
   assert.ok(exif.w < exif.h, `EXIF 6 dikey kaydedilmeli: ${exif.w}x${exif.h}`);
   assert.ok(exif.sagKirmizi && !exif.ustKirmizi, 'şerit sağa dönmüş olmalı');
-  for (const k of kayitlar.slice(1)) assert.ok(k.ustKirmizi && k.w === 800 && k.h === 1000, `${k.ad}: ${JSON.stringify(k)}`);
+  for (const k of kayitlar.slice(1)) assert.ok(k.ustKirmizi && k.w === 640 && k.h === 800, `${k.ad}: ${JSON.stringify(k)}`);
 });
 
 // BULGU (düşük-orta): HEIC (Samsung "yüksek verimli fotoğraf", iCloud'dan inen dosyalar) Chrome'da çözülemiyor;

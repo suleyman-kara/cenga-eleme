@@ -6,7 +6,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, collection, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { playwrightYukle, KOK, ADMIN_EPOSTA, ADMIN_SIFRE, emulatorleriTemizle, yoneticiHesabiAc, katilimciOnayla, sayfaUid, telefon, bekle } from './helpers.js';
 import { baslangicDurumu, kapanisDurumu, ilerlemeDurumu } from '../../public/js/bracket.js';
 
@@ -338,7 +338,7 @@ test('[BULGU] ikinci yönetici cihazındaki eski "Devam et" dokunuşu başlamı�
   }
 });
 
-test('ad doğrulaması istemci ve sunucuda tutarlı: tek emoji ad ya kabul edilir ya da "en az 2 harf" uyarısı alır', { ...atla, timeout: 60_000 }, async () => {
+test('ad doğrulaması istemci ve sunucuda tutarlı: tek emoji ad ya istemcide reddedilip sunucuya yazılmaz ya da ikisinde de kabul edilir', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const k = await telefon(tarayici);
@@ -348,9 +348,15 @@ test('ad doğrulaması istemci ve sunucuda tutarlı: tek emoji ad ya kabul edili
     await k.sayfa.getByRole('button', { name: /Turnuvaya katıl/ }).click();
     const sonuc = await Promise.race([
       k.sayfa.getByLabel('Adın').waitFor({ state: 'detached', timeout: 10_000 }).then(() => 'katıldı'),
-      k.sayfa.locator('#ad-yardim', { hasText: /en az 2|Katılamadın|Bağlantı/ }).waitFor({ timeout: 10_000 }).then(async () => k.sayfa.locator('#ad-yardim').innerText()),
+      k.sayfa.locator('#ad-yardim', { hasText: /en az 2|yalnızca harf|Katılamadın|Bağlantı/ }).waitFor({ timeout: 10_000 }).then(async () => k.sayfa.locator('#ad-yardim').innerText()),
     ]).catch(() => 'belirsiz');
-    assert.ok(sonuc === 'katıldı' || /en az 2/.test(sonuc), `tek emoji adla katılma denemesinin sonucu: "${sonuc}"`);
+    const yazilanlar = await yonetimle(async (db) => (await getDocs(collection(db, 'participants'))).docs.map((d) => d.data().name));
+    if (sonuc === 'katıldı') {
+      assert.deepEqual(yazilanlar, ['🙂'], 'istemci kabul ettiyse sunucu da kabul etmeli (kayıt yazılmış olmalı)');
+    } else {
+      assert.ok(/en az 2|Adında yalnızca harf, rakam, boşluk ve \. ' - kullan\./.test(sonuc), `tek emoji adla katılma denemesinin sonucu: "${sonuc}"`);
+      assert.deepEqual(yazilanlar, [], 'istemci reddettiyse sunucuya hiçbir şey yazılmamalı');
+    }
   } finally {
     await kapatHepsi(k);
   }

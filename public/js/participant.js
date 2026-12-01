@@ -29,7 +29,7 @@ function eslesmeBilgisi(s) {
 }
 
 /** Şu anki ve sıradaki birkaç eşleşmenin görsellerini arka planda indir. */
-function onumuzdekileriYukle(s, adet = 3) {
+function onumuzdekileriYukle(s, adet = 1) {
   const es = s?.bracket?.eslesmeler;
   if (!es) return;
   const bas = typeof s.cur === 'number' ? s.cur : 0;

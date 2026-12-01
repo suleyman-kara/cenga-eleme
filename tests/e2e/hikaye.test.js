@@ -468,8 +468,8 @@ test('Hikaye 2: katılımcılar linkten farklı telefonlarla katılıp onay bekl
   await y.locator('a[href="#/yonetim/katilimcilar"]').tap();
   await y.getByText('Onay bekleyenler (5)').waitFor({ timeout: 10_000 });
   assert.equal(await y.locator('.liste-satir .rozet', { hasText: 'Aynı isim' }).count(), 2, 'iki "Ayşe" kaydı "Aynı isim" ile işaretlenmeli');
-  // En yeni kayıt listenin başında: ikinci cihazı çıkarır (iki adımlı onay).
-  await y.getByRole('button', { name: 'Ayşe adlı katılımcıyı çıkar', exact: true }).first().tap();
+  // Bekleyenler en eskiden yeniye sıralanır (yeni kayıt listenin sonunda): ikinci cihaz sondaki Ayşe'dir; onu çıkarır (iki adımlı onay).
+  await y.getByRole('button', { name: 'Ayşe adlı katılımcıyı çıkar', exact: true }).last().tap();
   await y.getByRole('button', { name: 'Ayşe adlı katılımcıyı çıkar: onaylamak için tekrar dokun' }).tap();
   await y.getByText('Ayşe çıkarıldı.').waitFor({ timeout: 10_000 });
   await y.getByText('Onay bekleyenler (4)').waitFor({ timeout: 10_000 });

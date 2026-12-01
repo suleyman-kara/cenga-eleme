@@ -140,10 +140,16 @@ export function oyYaz(matchKey, secim) {
   }
 }
 
-/** Yerel kayıt yoksa sunucudaki kendi oyunu okur (kurallar kişinin kendi oyunu okumasına izin verir). */
+// Sunucu yalnızca sayfa açıldığında ekranda olan ilk eşleşme için sorulur (yenileme/yeniden açılma
+// durumu); sonraki eşleşmelerde yerel kayıt yeterlidir ve gereksiz okuma yapılmaz.
+let ilkSorulanEslesme = null;
+
+/** Yerel kayıt yoksa (yalnızca sayfanın ilk eşleşmesi için) sunucudaki kendi oyunu okur (kurallar kişinin kendi oyunu okumasına izin verir). */
 export async function sunucudakiOyum(matchKey, uid) {
+  if (ilkSorulanEslesme === null && matchKey) ilkSorulanEslesme = matchKey;
   const yerel = oyum(matchKey);
   if (yerel || !uid || !matchKey) return yerel;
+  if (ilkSorulanEslesme !== matchKey) return null;
   try {
     const s = await getDoc(doc(db, 'matches', matchKey, 'votes', uid));
     // Henüz sunucuya ulaşmamış (bekleyen) ya da önbellekten gelen kayıt "kabul edildi" sayılmaz.

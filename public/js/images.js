@@ -1,11 +1,11 @@
 // Telefonda çekilen fotoğrafı küçültüp JPEG veri adresine çevirir.
-// Firestore belgesi en fazla 1 MiB olabilir; eserleri ~150–350 KB arasında tutarız.
+// Firestore belgesi en fazla 1 MiB olabilir; eserleri ~100–200 KB arasında tutarız.
 // Büyük (12 MP) fotoğraf yalnızca bir kez küçültülür; sonraki adımlar (döndürme, küçük resim)
 // bu küçük kopyadan yapılır ve JPEG kodlaması toBlob ile ana iş parçacığını kilitlemeden yapılır.
 
-const BUYUK = { kenar: 1080, kalite: 0.82, sinir: 480_000 };
+const BUYUK = { kenar: 800, kalite: 0.8, sinir: 200_000 };
 const KUCUK = { kenar: 320, kalite: 0.72, sinir: 90_000 };
-const CALISMA_KENARI = 1080;
+const CALISMA_KENARI = 800;
 
 const ACILAMADI =
   'Bu fotoğraf açılamadı. iPhone kullanıyorsan Ayarlar > Kamera > Biçimler bölümünden "En Uyumlu"yu seç ya da fotoğrafın ekran görüntüsünü alıp onu yükle.';
@@ -58,7 +58,7 @@ async function cozumle(dosya) {
 }
 
 /**
- * Dosyayı okur ve hemen en uzun kenarı 1080 px olan bir çalışma tuvaline küçültür.
+ * Dosyayı okur ve hemen en uzun kenarı 800 px olan bir çalışma tuvaline küçültür.
  * Büyük orijinal bellekte tutulmaz.
  */
 export async function dosyaOku(dosya) {
