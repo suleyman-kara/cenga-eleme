@@ -10,7 +10,7 @@ service cloud.firestore {
     // Yönetici olarak giriş yapınca uygulama bu kimliği ekranda gösterir;
     // Firebase konsolu > Authentication > Users listesinde de "User UID" sütununda görünür.
     function adminUid() {
-      return 'YONETICI-UID-BURAYA';
+      return '0uqSIN4nocXHkSpUvg9Sicerixp2';
     }
     // ▲▲▲ Başka bir yeri değiştirmen gerekmez. ▲▲▲
 
