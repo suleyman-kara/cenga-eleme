@@ -5,7 +5,7 @@
 //     "node --test --test-concurrency=1 tests/e2e/yuk.test.js"
 //
 // Ayarlar (ortam değişkeni):
-//   YUK_ESER=16           ana testteki eser sayısı (24 için ~4,5 dk; kilit süresine dikkat)
+//   YUK_ESER=16           ana testteki eser sayısı (16: ~2,6 dk, 24: ~4 dk; kilit süresine dikkat)
 //   YUK_KATILIMCI=30      Node SDK'lı katılımcı sayısı (ayrıca 2 gerçek tarayıcı katılımcı)
 //   YUK_SURE=hizli        "gercek" verilirse uygulamanın gerçek süreleri (3/10/4 sn) kullanılır
 //   YUK_GORSEL_KB=470     tohumlanan tam boy görsel veri adresi boyu (uygulama sınırı 480 KB)
@@ -384,7 +384,6 @@ function tarayiciOyDongusu(t, rand, ortak) {
             acik: !a.disabled && !b.disabled,
             hazir: cerceveler.length === 2 && cerceveler.every((c) => !c.classList.contains('yukleniyor') && !c.classList.contains('hatali')),
             alindi: (document.querySelector('.oylama-alt')?.textContent || '').includes('Oyun alındı'),
-            sayilmadi: (document.querySelector('.bildirim, [role=status]')?.textContent || '').includes('sayılmadı'),
           };
         });
       } catch {
