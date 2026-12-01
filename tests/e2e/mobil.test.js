@@ -757,10 +757,14 @@ async function ekleEkraniAc() {
   await y.goto(`${KOK}/?hizli#/yonetim/ekle`);
   await y.getByText('Eseri iyi ışıkta').waitFor({ timeout: 10_000 });
   await y.evaluate(() => {
+    // Önceki testten kalan bildirimleri temizle; yalnızca bundan sonrakileri topla.
+    for (const n of document.querySelectorAll('.bildirim')) n.remove();
     window.__bildirimler = [];
-    new MutationObserver(() => {
+    window.__bildirimGozcu?.disconnect();
+    window.__bildirimGozcu = new MutationObserver(() => {
       for (const n of document.querySelectorAll('.bildirim')) if (!window.__bildirimler.includes(n.textContent)) window.__bildirimler.push(n.textContent);
-    }).observe(document.body, { childList: true, subtree: true });
+    });
+    window.__bildirimGozcu.observe(document.body, { childList: true, subtree: true });
   });
   return y;
 }
