@@ -1,4 +1,4 @@
-// Mantık denetimi: eleme ağacı (saf) + yönetici telefonundaki "host" döngüsü.
+// Mantık testleri: eleme ağacı (saf) + yönetici telefonundaki "host" döngüsü.
 //
 // host.js ve clock.js, Firebase SDK'sını CDN'den yükleyen ./firebase.js'i içe aktarır; Node'da çalışmaz.
 // Bu yüzden ./firebase.js'i bellek içi sahte bir Firestore ile değiştiren bir modül kancası kullanıyoruz.

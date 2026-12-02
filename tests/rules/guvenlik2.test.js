@@ -1,9 +1,8 @@
-// Güvenlik denetimi (tur 2): Firestore kuralları.
+// Güvenlik testleri (2): Firestore kuralları.
 // Saldırgan modeli: geliştirici araçlarıyla SDK'yı / REST'i doğrudan çağıran bir katılımcı (anonim kimlik),
 // onaysız ya da çıkarılmış bir katılımcı, ya da yalnızca linki bilen bir yabancı.
 //
 // Testler DOĞRU/GÜVENLİ davranışı ister: açık varken ilgili test başarısız olur.
-// "[BULGU]" ile başlayan testler bu turda bulunan açıkları gösterir; diğerleri doğrulanan güvenlik özellikleridir.
 //
 // Çalıştırma (kilitle):
 //   flock <kilit> npx firebase emulators:exec --project demo-cenga --only firestore \
@@ -89,7 +88,7 @@ async function reddedilmeli(soz, aciklama) {
   try {
     await assertFails(soz);
   } catch {
-    throw new Error(`GÜVENLİK AÇIĞI: ${aciklama} (istek kabul edildi)`);
+    throw new Error(`Kural ihlali: ${aciklama} (istek kabul edildi)`);
   }
 }
 
@@ -109,9 +108,9 @@ async function kabulEdilenAdlar(adlar, onek) {
   return kabul;
 }
 
-// ═════════════════════════ Katılımcı adı (tur 1 düzeltmesinin delikleri) ═════════════════════════
+// ═════════════════════════ Katılımcı adı (ek durumlar) ═════════════════════════
 
-test('[BULGU] katılımcı adı: boş görünen / görünmez Unicode karakterlerden oluşan ad sunucuda reddedilir', async () => {
+test('katılımcı adı: boş görünen / görünmez Unicode karakterlerden oluşan ad sunucuda reddedilir', async () => {
   // Kural (validName) yalnızca ASCII boşluğu, \p{Cc}, \p{Cf}, \p{Zl}, \p{Zp} sınıflarını eler. Ekranda boş
   // görünen başka karakterler serbest: bölünmez boşluk (Zs), ideografik boşluk (Zs), Hangul dolgu harfleri (Lo),
   // Braille boş deseni (So), yalnız birleşik işaretler (Mn). İstemci (adTemizle) bunların bir kısmını temizliyor,
@@ -136,10 +135,10 @@ test('[BULGU] katılımcı adı: boş görünen / görünmez Unicode karakterler
   for (const [i, ad] of ['Şükrü Öğüt', 'Ayşe', 'Zeynep-Nur', 'Ali Can'].entries()) {
     await assertSucceeds(setDoc(doc(kullanici(`normal${i}`), `participants/normal${i}`), { name: ad, joinedAt: serverTimestamp() }));
   }
-  assert.deepEqual(kabul, [], `GÜVENLİK AÇIĞI: sunucu boş görünen şu adları kabul etti: ${kabul.join(' | ')}`);
+  assert.deepEqual(kabul, [], `Kural ihlali: sunucu boş görünen şu adları kabul etti: ${kabul.join(' | ')}`);
 });
 
-test('[BULGU] katılımcı adı: Unicode boşlukla baş/son boşluk ve art arda boşluk yasağı atlatılamaz (kopya ad)', async () => {
+test('katılımcı adı: Unicode boşlukla baş/son boşluk ve art arda boşluk yasağı atlatılamaz (kopya ad)', async () => {
   // Kuralın kendi açıklaması "baş/son boşluk, art arda boşluk yok" diyor; ancak trim() ve \s yalnızca ASCII
   // boşlukları tanıyor. "Ayşe" + U+00A0, ekranda "Ayşe" ile aynı görünür; yöneticinin "Aynı isim" uyarısı
   // tam metin karşılaştırdığı için kopya kayıt işaretlenmez (bkz. tests/e2e/guvenlik2.test.js).
@@ -154,15 +153,15 @@ test('[BULGU] katılımcı adı: Unicode boşlukla baş/son boşluk ve art arda 
     ],
     'kopya',
   );
-  // Kontrol: aynı kontroller ASCII boşlukta çalışıyor (tur 1 düzeltmesi).
+  // Kontrol: aynı kontroller ASCII boşlukta çalışıyor.
   await reddedilmeli(setDoc(doc(kullanici('ascii1'), 'participants/ascii1'), { name: 'Ayşe ', joinedAt: serverTimestamp() }), 'sonda ASCII boşluk');
   await reddedilmeli(setDoc(doc(kullanici('ascii2'), 'participants/ascii2'), { name: 'Ay  şe', joinedAt: serverTimestamp() }), 'art arda ASCII boşluk');
-  assert.deepEqual(kabul, [], `GÜVENLİK AÇIĞI: sunucu şu kopya/boşluklu adları kabul etti: ${kabul.join(' | ')}`);
+  assert.deepEqual(kabul, [], `Kural ihlali: sunucu şu kopya/boşluklu adları kabul etti: ${kabul.join(' | ')}`);
 });
 
 // ═════════════════════════ Katılımcı listesi: gizlilik ve okuma kotası ═════════════════════════
 
-test('[BULGU] yalnızca linki bilen yabancı (katılmamış anonim hesap) katılımcı adlarını ve onay durumlarını listeleyemez', async () => {
+test('yalnızca linki bilen yabancı (katılmamış anonim hesap) katılımcı adlarını ve onay durumlarını listeleyemez', async () => {
   // participants için "allow read: if signedIn()" listelemeyi de kapsıyor. Linki (WhatsApp iletisi) eline geçiren
   // herkes anonim girişle, KATILMADAN (yani yöneticinin listesinde hiç görünmeden) tüm katılımcı adlarını ve kimin
   // çıkarıldığını okuyabiliyor. Ayrıca her liste isteği N belge okuması sayılır (N = katılımcı sayısı): günlük
@@ -184,7 +183,7 @@ test('[BULGU] yalnızca linki bilen yabancı (katılmamış anonim hesap) katıl
   await assertSucceeds(getDocs(collection(kullanici('cem'), 'participants')));
   await assertSucceeds(getDocs(collection(yonetici(), 'participants')));
   await assertSucceeds(getDoc(doc(kullanici('cem'), 'participants/cem')));
-  assert.equal(okunan, null, `GÜVENLİK AÇIĞI: katılmamış yabancı tüm katılımcıları okudu: ${okunan?.join(', ')}`);
+  assert.equal(okunan, null, `Kural ihlali: katılmamış yabancı tüm katılımcıları okudu: ${okunan?.join(', ')}`);
 });
 
 // ═════════════════════════ Doğrulanan özellikler (geçmesi beklenir) ═════════════════════════
@@ -235,7 +234,7 @@ test('oy içeriği dönüşümle ya da aynı toplu yazımda ikinci kez yazılama
 });
 
 test('oy penceresi ve kapanış birbirini dışlar: oy kabul edilen anda kapanış reddedilir, kapanışa izin verilen anda oy reddedilir', async () => {
-  // Sayımın her zaman kapanmış bir oylamada yapıldığı garantisi buna dayanır (tur 1 düzeltmesi).
+  // Sayımın her zaman kapanmış bir oylamada yapıldığı garantisi buna dayanır.
   await katilimci('ayse', 'Ayşe');
   await katilimci('can', 'Can');
   // Pencere içinde (bitime ~2 sn): oy geçer, yönetici kapatamaz.

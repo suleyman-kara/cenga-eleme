@@ -1,4 +1,4 @@
-// Yük ve eşzamanlılık denetimi: gerçek etkinlik boyutunda (≈30 telefon, 16–30 eser) turnuva.
+// Yük ve eşzamanlılık testi: gerçek etkinlik boyutunda (≈30 telefon, 16–30 eser) turnuva.
 //
 // Çalıştırma (emülatör kilidiyle; başka ajanlar aynı portları kullanır):
 //   flock <kilit> npx firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \
@@ -739,7 +739,7 @@ function gozle(k, g, simdi) {
   o.son = g;
 }
 
-// ───────── Denetimler ─────────
+// ───────── Kontroller ─────────
 
 /** Turnuva bitince: geçişler tek ve sıralı mı, takılan faz var mı; faz süreleri. */
 function gecisleriDenetle(o, son) {
@@ -954,7 +954,7 @@ test(
       await bekle(1500); // geç kalan sonuç okumaları
       const son = (await getDoc(doc(nodeKisiler[0].db, 'state', 'current'))).data();
 
-      // ── Denetim ──
+      // ── Kontrol ──
       const gecis = gecisleriDenetle(ortak.gozlem, son);
       const oy = await oylariDenetle(son, ortak);
       const ist = oyIstatistigi(ortak.oylar);

@@ -1,6 +1,8 @@
 // Turnuva ağacı: saf fonksiyonlar. Tarayıcıda ve Node testlerinde aynen çalışır.
 // Hiçbir Firebase bağımlılığı yoktur; zaman damgalarını çağıran taraf ekler.
 
+import { ayarlar } from './ayarlar.js';
+
 export const EN_AZ_ESER = 2;
 
 /** crypto destekli [0, 1) rastgele sayı. */
@@ -135,7 +137,7 @@ export function eslesmeAnahtari(runId, idx) {
   return `${runId}-${idx}`;
 }
 
-export const VARSAYILAN_SURELER = { introMs: 3000, voteMs: 10000, resultMs: 4000 };
+export const VARSAYILAN_SURELER = ayarlar.sureler;
 
 /** Tahmini toplam süre (ms). Oylama sonrası sayım payı dahil. */
 export function tahminiSure(N, sureler = VARSAYILAN_SURELER, kapanisPayi = 2000) {

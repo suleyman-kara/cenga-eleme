@@ -1,17 +1,24 @@
 {
-  "name": "cenga-seramik-turnuvasi",
+  "name": "cenga-eleme",
   "version": "1.0.0",
   "private": true,
-  "description": "CENGA seramik boyama turnuvası: canlı, birebir eleme usulü oylama. Firebase Hosting + Firestore.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suleyman-kara/cenga-eleme.git"
+  },
+  "description": "Canlı, birebir eleme usulü oylama uygulaması (seramik boyama turnuvası). Firebase Hosting + Firestore.",
   "type": "module",
   "scripts": {
     "deploy": "firebase deploy",
     "vendor": "node scripts/vendor-firebase.mjs",
+    "ayarla": "node scripts/ayarla.mjs",
     "emulators": "firebase emulators:start --project demo-cenga",
     "test": "node --test tests/unit/*.test.js",
     "test:rules": "firebase emulators:exec --project demo-cenga --only firestore \"node --test --test-concurrency=1 tests/rules/*.test.js\"",
-    "test:e2e": "firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \"node --test --test-concurrency=1 tests/e2e/*.test.js\"",
-    "test:all": "npm test && npm run test:rules && npm run test:e2e"
+    "test:e2e": "firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \"node --test --test-concurrency=1 'tests/e2e/[!y]*.test.js'\"",
+    "test:all": "npm test && npm run test:rules && npm run test:e2e",
+    "test:yuk": "firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \"node --test --test-concurrency=1 tests/e2e/yuk.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "5.0.2",

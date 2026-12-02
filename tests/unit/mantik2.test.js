@@ -1,7 +1,7 @@
-// Mantık denetimi (tur 2): host döngüsü (kapanış/sayım, yenileme, duraklat-devam, iptal) ve saat eşitleme.
+// Mantık testleri (2): host döngüsü (kapanış/sayım, yenileme, duraklat-devam, iptal) ve saat eşitleme.
 //
 // host.js ve clock.js gerçek halleriyle Node'da çalışır; ./firebase.js, bellek içi sahte bir Firestore ile değiştirilir.
-// Bu sahte sunucu, ilk turdaki taklitten farklı olarak Firestore web SDK'sının bağlantı davranışını da modeller:
+// Bu sahte sunucu, ilk sürümdeki taklitten farklı olarak Firestore web SDK'sının bağlantı davranışını da modeller:
 //   - agKopuk: ağ tamamen yok. İşlemler (transaction) ve sayım RPC'leri 'unavailable' ile başarısız olur.
 //   - izlemeKopuk: dinleme (Listen/watch) akışı kopuk; SDK kendini "Offline" sayar. Bu durumda
 //       getDocs/getDoc (varsayılan kaynak) hata vermez, ÖNBELLEKTEN döner (metadata.fromCache = true);
@@ -11,7 +11,6 @@
 //   Yönetici telefonu oyları dinlemez; bu yüzden önbellekte oy belgesi yoktur.
 // Oy yazımı ve kapanış, firestore.rules'taki voteOk / closesOnlyAfterWindow koşullarıyla kabul/ret edilir.
 //
-// [BULGU] ile başlayan testler bir hatayı gösterir: DOĞRU davranışı bekler, hata varken başarısız olur.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -389,7 +388,7 @@ const fazlar = (s, runId) => s.olaylar.filter((o) => o.status === 'running' && (
 
 // ═════════════════════ 1. Kapanış ve sayım ═════════════════════
 
-test('[BULGU] kapanışta Wi-Fi kısa süre giderse oylar önbellekten (boş) sayılıp sonuç 0–0 kura ile yazılmamalı', async (t) => {
+test('kapanışta Wi-Fi kısa süre giderse oylar önbellekten (boş) sayılıp sonuç 0–0 kura ile yazılmamalı', async (t) => {
   const { s, ids } = sahneKur(t, { n: 2, katilimci: ['u1', 'u2', 'u3'] });
   const c = await cihazAc(s);
   baslat(s, ids, { phase: 'voting' });
@@ -602,7 +601,7 @@ test('saat: yanıt vermeyen (asılı) ilk HEAD istekleri iptal edilir, ölçüm 
   assert.ok(Math.abs(fark - 2300) < 300, `gerçek fark 2300 ms, ölçülen ${Math.round(fark)} ms`);
 });
 
-test('[BULGU] saat: önceki iyi ölçümle çelişen yeni ölçüm (telefon saati 5 sn kaydı) yavaş ağda yok sayılmamalı', async (t) => {
+test('saat: önceki iyi ölçümle çelişen yeni ölçüm (telefon saati 5 sn kaydı) yavaş ağda yok sayılmamalı', async (t) => {
   const { s } = sahneKur(t);
   const c = await cihazAc(s);
   // 1) Hızlı ağda doğru ölçüm: fark ~0.
@@ -617,7 +616,7 @@ test('[BULGU] saat: önceki iyi ölçümle çelişen yeni ölçüm (telefon saat
   );
 });
 
-test('[BULGU] saat: ağ sürekli yavaşsa (her örnek ~800 ms) hiç ölçüm yapılmıyor; telefon 3 sn geride kalıyor', async (t) => {
+test('saat: ağ sürekli yavaşsa (her örnek ~800 ms) hiç ölçüm yapılmıyor; telefon 3 sn geride kalıyor', async (t) => {
   const { s } = sahneKur(t);
   const c = await cihazAc(s);
   // Her HEAD isteği ~800 ms sürer (kalabalık Wi-Fi / zayıf 3G); telefonun saati sunucudan 3 sn geride.

@@ -1,5 +1,6 @@
 // Turnuva sonrası çıktı: saf fonksiyonlar (veri, rapor, CSV) ve ZIP toplayıcı.
 import { zipOlustur } from './zip.js';
+import { ayarlar } from './ayarlar.js';
 
 const PAD = (n) => String(n).padStart(2, '0');
 
@@ -68,7 +69,7 @@ export function ciktiVerisi(durum, sanatcilar = []) {
 
   return {
     ozet: {
-      baslik: 'CENGA seramik boyama turnuvası',
+      baslik: ayarlar.raporBasligi,
       tarih: bitisMs ? new Date(bitisMs).toISOString() : null,
       eserSayisi: eserler.length,
       turSayisi: turlar.length,

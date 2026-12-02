@@ -1,6 +1,5 @@
-// Güvenlik denetimi: uçtan uca (Auth + Firestore + Hosting emülatörleri).
+// Güvenlik testleri: uçtan uca (Auth + Firestore + Hosting emülatörleri).
 // Gerçek jetonlarla (emülatörün verdiği) saldırı senaryoları ve tarayıcıda XSS / başlık kontrolleri.
-// "[BULGU]" ile başlayan testler denetimde bulunan açıkları gösterir; açık giderilince geçmeleri gerekir.
 //
 // Çalıştırma (kilitle):
 //   flock <kilit> npx firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \
@@ -115,7 +114,7 @@ async function oylamaDurumu() {
 
 // ═════════════════════════ Yönetici ele geçirme ═════════════════════════
 
-test('[BULGU] yönetici e-postası kayıtlı değilken istemciden kayıt olan saldırgan yönetici olamaz', async () => {
+test('yönetici e-postası kayıtlı değilken istemciden kayıt olan saldırgan yönetici olamaz', async () => {
   await emulatorleriTemizle();
   await sahipYaz('artists/e1', { name: 'Elif Y.', createdAt: new Date() });
   const { auth, db } = istemci();
@@ -142,7 +141,7 @@ test('[BULGU] yönetici e-postası kayıtlı değilken istemciden kayıt olan sa
   assert.deepEqual(
     sonuc,
     { durum: 'permission-denied', boyayanlar: 'permission-denied' },
-    `GÜVENLİK AÇIĞI: doğrulanmamış e-postayla kayıt olan hesap yönetici oldu: ${JSON.stringify(sonuc)}`,
+    `Kural ihlali: doğrulanmamış e-postayla kayıt olan hesap yönetici oldu: ${JSON.stringify(sonuc)}`,
   );
 });
 
@@ -157,7 +156,7 @@ test('yönetici hesabı açıkken aynı e-postayla (büyük harfle de) ikinci he
 
 // ═════════════════════════ Oy çoğaltma (gerçek jetonlarla) ═════════════════════════
 
-test('[BULGU] tek saldırgan genel API anahtarıyla 25 anonim hesap açıp 25 oy kullanamaz', async () => {
+test('tek saldırgan genel API anahtarıyla 25 anonim hesap açıp 25 oy kullanamaz', async () => {
   await emulatorleriTemizle();
   await oylamaDurumu();
   // İki gerçek katılımcı (yönetici onaylamış) A'ya oy verir.
@@ -180,7 +179,7 @@ test('[BULGU] tek saldırgan genel API anahtarıyla 25 anonim hesap açıp 25 oy
   const sure = Date.now() - t0;
   assert.ok(
     kabul < SAHTE,
-    `GÜVENLİK AÇIĞI: tek saldırgan ${sure} ms içinde ${SAHTE} sahte hesapla ${kabul} oy kullandı (2 gerçek oya karşı).`,
+    `Kural ihlali: tek saldırgan ${sure} ms içinde ${SAHTE} sahte hesapla ${kabul} oy kullandı (2 gerçek oya karşı).`,
   );
 });
 

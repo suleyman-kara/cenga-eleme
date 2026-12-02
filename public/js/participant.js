@@ -2,6 +2,7 @@
 
 import { db, doc, getDoc, setDoc, collection, onSnapshot, serverTimestamp } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
+import { ayarlar } from './ayarlar.js';
 import { h, ikon, yildiz, serit, cerceve, kucukEser, bildir, titret, yuzde, harfeYonelme, adTemizle, adGecerli, turaYonelme, kisaTurAdi } from './ui.js';
 import { eserGorseli, onYukle, kucukResimler, oyum, oyYaz, sunucudakiOyum, yerelOku, yerelYaz } from './store.js';
 import { siradaki, turIciSira, kazananEser } from './bracket.js';
@@ -13,7 +14,7 @@ const HOST_GECIKME = 6000;
 // ───────── Ortak parçalar ─────────
 
 function ustSatir(sag) {
-  return h('div', { class: 'ust-satir' }, h('span', { class: 'marka' }, 'CENGA'), sag || serit(3, true, true));
+  return h('div', { class: 'ust-satir' }, h('span', { class: 'marka' }, ayarlar.markaKisa), sag || serit(3, true, true));
 }
 
 function agacButonu() {
@@ -173,8 +174,8 @@ export function katilEkrani(kok, c, eylem) {
       h(
         'div',
         { class: 'yigin' },
-        h('p', { class: 'etiket' }, 'CENGA · Seramik atölyesi'),
-        h('h1', { class: 'manset' }, 'Seramik Boyama Turnuvası'),
+        h('p', { class: 'etiket' }, ayarlar.ustEtiket),
+        h('h1', { class: 'manset' }, ayarlar.etkinlikAdi),
         h('p', { class: 'govde soluk' }, 'Eserler ikişer ikişer karşılaşır. Her eşleşmede ', h('strong', { style: { color: 'var(--murekkep)' } }, '10 saniyen'), ' var: beğendiğin esere dokun.'),
       ),
       h(

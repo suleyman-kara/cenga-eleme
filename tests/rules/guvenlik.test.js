@@ -1,9 +1,8 @@
-// Güvenlik denetimi: Firestore kuralları.
+// Güvenlik testleri: Firestore kuralları.
 // Saldırgan modeli: tarayıcı geliştirici araçlarıyla Firestore SDK'sını doğrudan çağıran bir katılımcı
 // (anonim kimlik) ya da yalnızca linki bilen bir yabancı.
 //
 // Testler DOĞRU/GÜVENLİ davranışı ister: açık varken ilgili test başarısız olur.
-// "[BULGU]" ile başlayan testler denetimde bulunan açıkları gösterir; diğerleri doğrulanan güvenlik özellikleridir.
 //
 // Çalıştırma (kilitle):
 //   flock <kilit> npx firebase emulators:exec --project demo-cenga --only firestore \
@@ -113,13 +112,13 @@ async function reddedilmeli(soz, aciklama) {
   try {
     await assertFails(soz);
   } catch (e) {
-    throw new Error(`GÜVENLİK AÇIĞI: ${aciklama} (istek kabul edildi)`);
+    throw new Error(`Kural ihlali: ${aciklama} (istek kabul edildi)`);
   }
 }
 
 // ═════════════════════════ Yönetici yetkisi ═════════════════════════
 
-test('[BULGU] istemciden kayıt olmuş, e-postası doğrulanmamış hesap yönetici e-postasıyla yönetici olamaz', async () => {
+test('istemciden kayıt olmuş, e-postası doğrulanmamış hesap yönetici e-postasıyla yönetici olamaz', async () => {
   // E-posta/şifre sağlayıcısı açıkken herkes istemciden (genel API anahtarıyla) kayıt olabilir.
   // Yönetici e-postası henüz kayıtlı değilse (kurulum sırası, yer tutucu e-posta yayında kaldıysa,
   // yönetici hesabı silinip yeniden açılırken...) ilk kayıt olan saldırgan bu jetonu alır:
@@ -245,7 +244,7 @@ test('oy: katılmamış, çıkarılmış ya da oturumsuz kişi oy veremez; çık
   await reddedilmeli(b.commit(), 'aynı toplu yazımda katılıp oy verildi');
 });
 
-test('[BULGU] oy: tek saldırgan çok sayıda anonim hesapla oy çoğaltamaz (kişi başı tek oy)', async () => {
+test('oy: tek saldırgan çok sayıda anonim hesapla oy çoğaltamaz (kişi başı tek oy)', async () => {
   // Anonim hesap açmak bedava ve sınırsıza yakın (geliştirici araçlarında signInAnonymously ya da
   // genel API anahtarıyla accounts:signUp). Kurallar "kişi" değil yalnızca "uid" başına tek oy sağlıyor.
   await durum();
@@ -270,7 +269,7 @@ test('[BULGU] oy: tek saldırgan çok sayıda anonim hesapla oy çoğaltamaz (ki
   assert.equal(sayim.data().count, kabul);
   assert.ok(
     kabul < SAHTE,
-    `GÜVENLİK AÇIĞI: tek kişi ${SAHTE} sahte anonim hesapla ${kabul} oy kullandı; 3 gerçek oyu ezdi. ` +
+    `Kural ihlali: tek kişi ${SAHTE} sahte anonim hesapla ${kabul} oy kullandı; 3 gerçek oyu ezdi. ` +
       'Yönetici onayı / katılımcı üst sınırı gibi sunucu tarafı bir sınır yok.',
   );
 });
@@ -327,7 +326,7 @@ test('misafir (oturumsuz) hiçbir şeyi okuyamaz; durum koleksiyonunda yalnızca
   await reddedilmeli(getDocs(collection(kullanici('ayse'), 'state')), 'state listelendi');
 });
 
-test('[BULGU] eser görselleri ve küçük resimler listelenemez; kimlikler turnuva başlamadan bilinemez (eklenirken canlı izleme yok)', async () => {
+test('eser görselleri ve küçük resimler listelenemez; kimlikler turnuva başlamadan bilinemez (eklenirken canlı izleme yok)', async () => {
   // Yönetici eserleri boyayanın yanında tek tek çekerken saldırgan thumbs koleksiyonunu izleyemez:
   // listeleme yalnızca yöneticiye açık, belge kimlikleri rastgele ve ağaç turnuva başlayınca yayımlanır.
   await durum({ status: 'lobby', phase: null, matchKey: null });
@@ -345,7 +344,7 @@ test('[BULGU] eser görselleri ve küçük resimler listelenemez; kimlikler turn
 
 // ═════════════════════════ Ücretsiz plan kötüye kullanımı ═════════════════════════
 
-test('[BULGU] saat belgesi yazılamaz (saat Hosting başlığından ölçülür; yazma kotası tüketilemez)', async () => {
+test('saat belgesi yazılamaz (saat Hosting başlığından ölçülür; yazma kotası tüketilemez)', async () => {
   const db = kullanici('ayse');
   let kabul = 0;
   for (let i = 0; i < 5; i++) {
@@ -356,10 +355,10 @@ test('[BULGU] saat belgesi yazılamaz (saat Hosting başlığından ölçülür;
       /* reddedildi */
     }
   }
-  assert.equal(kabul, 0, `GÜVENLİK AÇIĞI: saat belgesi ${kabul} kez yazıldı`);
+  assert.equal(kabul, 0, `Kural ihlali: saat belgesi ${kabul} kez yazıldı`);
 });
 
-test('[BULGU] tam boy eserler topluca listelenemez; uygulama yalnızca tek tek okur (okuma/çıkış kotası)', async () => {
+test('tam boy eserler topluca listelenemez; uygulama yalnızca tek tek okur (okuma/çıkış kotası)', async () => {
   // Her eser ~0,6–1 MB. collection('paintings') tek istekte tüm eserleri indirir; döngüyle günlük 50.000 okuma
   // ve Spark'ın aylık çıkış kotası dakikalar içinde biter. Uygulama paintings için yalnızca getDoc kullanıyor.
   await durum();
@@ -385,7 +384,7 @@ test('katılımcının yazabildiği belgeler küçük ve tek seferlik: ikinci ka
   await reddedilmeli(setDoc(doc(c, 'baska/x'), { a: 1 }), 'tanımsız koleksiyona yazıldı');
 });
 
-test('[BULGU] katılımcı adı sunucuda da doğrulanır: görünmez/yön değiştiren karakter ve yalnız boşluk reddedilir', async () => {
+test('katılımcı adı sunucuda da doğrulanır: görünmez/yön değiştiren karakter ve yalnız boşluk reddedilir', async () => {
   // İstemci (ui.js adTemizle) bu karakterleri siler, kurallar silmez: geliştirici araçlarıyla doğrudan yazılabilir.
   // Etki: yöneticinin "Aynı isim" uyarısını atlatan kopya adlar, yönü ters çevrilmiş / boş görünen adlar.
   await durum({ status: 'lobby', phase: null, matchKey: null });
@@ -409,5 +408,5 @@ test('[BULGU] katılımcı adı sunucuda da doğrulanır: görünmez/yön deği�
   }
   // Kontrol: normal Türkçe ad kabul edilir.
   await assertSucceeds(setDoc(doc(kullanici('normal'), 'participants/normal'), { name: 'Şükrü Öğüt', joinedAt: serverTimestamp() }));
-  assert.deepEqual(kabul, [], `GÜVENLİK AÇIĞI: sunucu şu adları kabul etti: ${kabul.join(', ')}`);
+  assert.deepEqual(kabul, [], `Kural ihlali: sunucu şu adları kabul etti: ${kabul.join(', ')}`);
 });

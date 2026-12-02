@@ -1,7 +1,6 @@
-// Güvenlik denetimi (tur 2): uçtan uca (Auth + Firestore + Hosting emülatörleri + Playwright).
+// Güvenlik testleri (2): uçtan uca (Auth + Firestore + Hosting emülatörleri + Playwright).
 // Gerçek uygulama kodu, gerçek Firebase SDK'sı ve gerçek firestore.rules ile çalışır.
 // Testler DOĞRU/GÜVENLİ davranışı ister: açık varken ilgili test başarısız olur.
-// "[BULGU]" ile başlayan testler bu turda bulunan açıkları gösterir; diğerleri doğrulanan güvenlik özellikleridir.
 //
 // Çalıştırma (kilitle):
 //   flock <kilit> npx firebase emulators:exec --project demo-cenga --only auth,firestore,hosting \
@@ -123,7 +122,7 @@ async function katilimcilariOku() {
 // ═════════════════════════ Oy sayımı bütünlüğü ═════════════════════════
 
 test(
-  '[BULGU] yönetici telefonu sayım anında çevrimdışıysa sonuç, sunucudaki oylar yerine boş önbellekten (0–0, kura) yazılmamalı',
+  'yönetici telefonu sayım anında çevrimdışıysa sonuç, sunucudaki oylar yerine boş önbellekten (0–0, kura) yazılmamalı',
   { ...atla, timeout: 120_000 },
   async () => {
     // host.js oySayilari(), getDocs() ile sayar. Firestore SDK'sı kendini çevrimdışı sayarken getDocs() hata vermez,
@@ -192,7 +191,7 @@ test(
       if (!(m.va === 0 && m.vb === 2 && m.w === 'b' && !m.tie)) {
         sorunlar.push(`sunucuda 2 geçerli B oyu varken yazılan sonuç: A ${m.va} – B ${m.vb}, kazanan ${m.w}${m.tie ? ' (eşitlik, kura)' : ''}`);
       }
-      assert.deepEqual(sorunlar, [], `GÜVENLİK AÇIĞI (oy bütünlüğü): ${sorunlar.join(' | ')}`);
+      assert.deepEqual(sorunlar, [], `Kural ihlali (oy bütünlüğü): ${sorunlar.join(' | ')}`);
     } finally {
       await y.ctx.close().catch(() => {});
     }
@@ -202,7 +201,7 @@ test(
 // ═════════════════════════ Onay (sahte hesaplara karşı tek savunma) ═════════════════════════
 
 test(
-  '[BULGU] canlı yönetim ekranındaki "Hepsini onayla", adı ekranda hiç gösterilmeyen kişileri (sahte hesaplar) onaylamamalı',
+  'canlı yönetim ekranındaki "Hepsini onayla", adı ekranda hiç gösterilmeyen kişileri (sahte hesaplar) onaylamamalı',
   { ...atla, timeout: 120_000 },
   async () => {
     // Kişi başı tek oy, yöneticinin katılımcıları tek tek tanıyıp onaylamasına dayanıyor. Ancak panel, başlatma ve
@@ -243,7 +242,7 @@ test(
       assert.deepEqual(
         gorulmeden,
         [],
-        `GÜVENLİK AÇIĞI: canlı ekranda adı hiç görünmeyen ${gorulmeden.length} kişi tek dokunuşla oy hakkı aldı: ${gorulmeden.join(', ')}`,
+        `Kural ihlali: canlı ekranda adı hiç görünmeyen ${gorulmeden.length} kişi tek dokunuşla oy hakkı aldı: ${gorulmeden.join(', ')}`,
       );
     } finally {
       await y.ctx.close().catch(() => {});
@@ -252,7 +251,7 @@ test(
 );
 
 test(
-  '[BULGU] görünmez/Unicode boşluklu kopya ad, yöneticinin "Aynı isim" uyarısını atlatmamalı',
+  'görünmez/Unicode boşluklu kopya ad, yöneticinin "Aynı isim" uyarısını atlatmamalı',
   { ...atla, timeout: 120_000 },
   async () => {
     // İstemci adı temizliyor (adTemizle), kurallar temizlemiyor. Saldırgan REST ile, onaylı "Ayşe Kaya"
@@ -289,7 +288,7 @@ test(
         if (!satir) sorunlar.push(`${k.neden}: satır bulunamadı`);
         else if (!satir.uyari) sorunlar.push(`${k.neden} ${JSON.stringify(k.ad)}: "Aynı isim" uyarısı yok`);
       }
-      assert.deepEqual(sorunlar, [], `GÜVENLİK AÇIĞI: kopya kayıtlar işaretlenmedi: ${sorunlar.join(' | ')}`);
+      assert.deepEqual(sorunlar, [], `Kural ihlali: kopya kayıtlar işaretlenmedi: ${sorunlar.join(' | ')}`);
     } finally {
       await y.ctx.close().catch(() => {});
     }

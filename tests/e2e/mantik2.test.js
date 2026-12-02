@@ -1,8 +1,8 @@
-// Mantık denetimi (tur 2): uçtan uca (emülatör + Playwright).
+// Mantık testleri (2): uçtan uca (emülatör + Playwright).
 // Çalıştırma: firebase emulators:exec --project demo-cenga --only auth,firestore,hosting "node --test --test-concurrency=1 tests/e2e/mantik2.test.js"
 //
 // Veri, kuralları atlayan test ortamıyla (rules-unit-testing) doğrudan tohumlanır; uygulama kodu, Firebase SDK'sı ve
-// firestore.rules gerçek halleriyle çalışır. [BULGU] ile başlayan testler bir hatayı gösterir: DOĞRU davranışı bekler.
+// firestore.rules gerçek halleriyle çalışır.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -90,7 +90,7 @@ async function turnuvaYaz(ids, runId, ekstra = {}, sureler = HIZLI) {
 const gecmis = (ms) => Timestamp.fromMillis(Date.now() - ms);
 
 async function yoneticiGir(t, rota = '#/yonetim') {
-  // Emülatör ilk girişte ara sıra yavaş kalabiliyor: bir kez yeniden dener (test altyapısı, bulgu değil).
+  // Emülatör ilk girişte ara sıra yavaş kalabiliyor: bir kez yeniden dener (test altyapısı).
   for (let deneme = 1; ; deneme++) {
     await t.sayfa.goto(`${KOK}/?hizli${rota}`);
     await t.sayfa.getByLabel('E-posta').waitFor({ timeout: 15_000 });
@@ -127,7 +127,7 @@ async function kapatHepsi(...liste) {
 // ───────────────────────── Bulgular (hata varken başarısız olur) ─────────────────────────
 
 test(
-  '[BULGU] kapanışta dinleme bağlantısı kopuksa host oyları önbellekten (boş) sayıp 0–0 kura sonucu yazmamalı',
+  'kapanışta dinleme bağlantısı kopuksa host oyları önbellekten (boş) sayıp 0–0 kura sonucu yazmamalı',
   { ...atla, timeout: 150_000 },
   async () => {
     await sifirdan();
@@ -203,7 +203,7 @@ test(
 );
 
 test(
-  '[BULGU] "Devam et" sonrası katılımcının tanıtım/sonuç ekranı yeni süreyi saymalı, "Yönetici telefonu bekleniyor" dememeli',
+  '"Devam et" sonrası katılımcının tanıtım/sonuç ekranı yeni süreyi saymalı, "Yönetici telefonu bekleniyor" dememeli',
   { ...atla, timeout: 120_000 },
   async () => {
     await sifirdan();
@@ -246,7 +246,7 @@ test(
   },
 );
 
-test('[BULGU] oylama "closing" fazında takılı kalırsa katılımcıya yönetici telefonunun beklendiği söylenmeli', { ...atla, timeout: 60_000 }, async () => {
+test('oylama "closing" fazında takılı kalırsa katılımcıya yönetici telefonunun beklendiği söylenmeli', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const k = await telefon(tarayici);
@@ -266,7 +266,7 @@ test('[BULGU] oylama "closing" fazında takılı kalırsa katılımcıya yöneti
   }
 });
 
-test('[BULGU] ağaç ekranındaki katılımcı, turnuva bitince kazanan açıklamasına yönlendirilmeli', { ...atla, timeout: 60_000 }, async () => {
+test('ağaç ekranındaki katılımcı, turnuva bitince kazanan açıklamasına yönlendirilmeli', { ...atla, timeout: 60_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const k = await telefon(tarayici);
@@ -304,7 +304,7 @@ test('[BULGU] ağaç ekranındaki katılımcı, turnuva bitince kazanan açıkla
   }
 });
 
-test('[BULGU] ikinci yönetici cihazındaki eski "Devam et" dokunuşu başlamış oylamanın süresini baştan başlatmamalı', { ...atla, timeout: 90_000 }, async () => {
+test('ikinci yönetici cihazındaki eski "Devam et" dokunuşu başlamış oylamanın süresini baştan başlatmamalı', { ...atla, timeout: 90_000 }, async () => {
   await sifirdan();
   await eserleriTohumla(['p1', 'p2']);
   const y1 = await telefon(tarayici);

@@ -1,5 +1,13 @@
 # CENGA Seramik Boyama Turnuvası
 
+## English
+
+A live, single-elimination voting app for a one-off event (built for a ceramics painting contest; the UI is in Turkish). Participants open a link, get approved by the admin, and vote on each head-to-head match; the winner is announced at the end.
+Stack: vanilla JavaScript (no build step), Firebase Hosting, Firestore and Anonymous/Email auth; works on the free Spark plan.
+Deploy: create a Firebase project, enable Firestore, Anonymous and Email/Password auth, create an admin user, then run `npm install`, `npm run ayarla -- <project-id> <admin-uid>` and `npm run deploy`. Event name and durations live in `public/js/ayarlar.js`. Licensed under MIT (see `LICENSE`).
+
+## Türkçe
+
 Tek seferlik etkinlik için canlı, birebir eleme usulü oylama uygulaması.
 
 - Yönetici seramik eserlerin fotoğrafını telefondan çekip yükler; boyayanın adını yalnızca yönetici görür.
@@ -21,10 +29,13 @@ public/                 Hosting'e giden her şey (derleme yok)
   js/participant.js     katılımcı ekranları
   js/admin.js           yönetici ekranları
   js/host.js            turnuvayı ilerleten döngü (yönetici telefonunda çalışır)
+  js/ayarlar.js         etkinlik adı ve süreler (özelleştirme)
   js/bracket.js         eleme ağacı mantığı (saf, test edilebilir)
 firestore.rules         yönetici yetkisi + tek oy kuralı (sunucuda)
 firebase.json           Hosting, Firestore ve emülatör ayarları
 tests/                  birim, kural ve uçtan uca testler
+scripts/ayarla.mjs      kurulum yardımcısı (npm run ayarla)
+LICENSE                 MIT lisansı (üçüncü taraflar: THIRD_PARTY_NOTICES.md)
 ```
 
 ## Kurulum (bir kez)
@@ -37,12 +48,13 @@ tests/                  birim, kural ve uçtan uca testler
    - **Email/Password** (yönetici için)
 5. **Authentication** > *Users* > *Add user* ile yönetici hesabını aç (e-posta + şifre). Listede bu hesabın **User UID** değerini kopyala.
 6. **Hosting** > *Get started* ile Hosting'i bir kez etkinleştir (adımları "İleri" ile geçmen yeterli).
-7. Yönetici UID'si `firestore.rules` içinde zaten ayarlı; başka bir proje/hesap kullanırsan şu satırdaki değeri kopyaladığın UID ile değiştir:
+7. Proje kimliğini (konsolda *Project settings* > *Project ID*) ve 5. adımda kopyaladığın yönetici UID'sini tek komutla yaz:
+   ```bash
+   npm run ayarla -- <proje-kimliği> <yönetici-uid>
    ```
-   return 'YONETICI-UID-BURAYA';
-   ```
-   UID'yi bulamazsan önemli değil: yayınladıktan sonra `/#/yonetim` adresinden giriş yap. Uygulama "Bu hesap yönetici değil" der ve UID'ni kopyalama butonuyla gösterir; onu yazıp yeniden yayınla.
-8. Proje kimliği `.firebaserc` içinde zaten ayarlı; başka bir proje kullanırsan `.firebaserc` dosyasındaki kimliği değiştir (konsolda *Project settings* > *Project ID*).
+   Komut `.firebaserc` içindeki proje kimliğini ve `firestore.rules` içindeki `adminUid()` değerini günceller; tekrar çalıştırmak güvenlidir.
+   UID'yi bulamazsan önemli değil: önce herhangi bir değerle yayınla, sonra `/#/yonetim` adresinden giriş yap. Uygulama "Bu hesap yönetici değil" der ve UID'ni kopyalama butonuyla gösterir; komutu bu UID ile yeniden çalıştırıp yayınla.
+8. Etkinlik adı, üst etiket ve süreler `public/js/ayarlar.js` dosyasındadır; istersen değiştir. `public/index.html` içindeki `<title>` ve meta açıklaması statik bir varsayılandır (JavaScript yüklenmeden görünür); etkinlik adını değiştirirsen onları da güncelle.
 9. Terminalde bu klasördeyken:
    ```bash
    npm install
@@ -81,7 +93,7 @@ Bu komut Hosting'i, Firestore kurallarını ve indeksleri birlikte yükler. Adre
 
 `npm run deploy` mevcut verilere (eserler, durum, oylar) dokunmaz; bitmiş bir turnuvanın sonuçları yeni sürümle de indirilebilir.
 
-Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser ≈ 7 dk, 30 eser ≈ 8–8,5 dk sürer.
+Süreler (varsayılan, `public/js/ayarlar.js` içinde değişir): oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser ≈ 7 dk, 30 eser ≈ 8–8,5 dk sürer.
 
 ## Nasıl çalışır
 
@@ -108,9 +120,16 @@ Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser ≈ 7
 npm run emulators     # yerel emülatörler: http://127.0.0.1:5000
 npm test              # birim testleri (eleme ağacı mantığı)
 npm run test:rules    # Firestore kural testleri (emülatör, Java gerekir)
-npm run test:e2e      # uçtan uca test (emülatör + Playwright gerekir)
+npm run test:e2e      # uçtan uca testler (emülatör + Playwright gerekir; yük testi hariç)
+npm run test:yuk      # ağır yük testi (≈30 telefon; ayrı çalışır)
 ```
+
+GitHub Actions yalnızca birim ve kural testlerini çalıştırır (`.github/workflows/test.yml`); uçtan uca testler yerelde çalıştırılır.
 
 - Emülatörde adrese `?hizli` eklersen kısa süreler kullanılır (yalnızca test için).
 - Uçtan uca testler için Playwright gerekir: `npm i -D playwright && npx playwright install chromium`.
 - Firebase paketini güncellersen `npm run vendor` ile `public/vendor/firebase/` dosyalarını yenile.
+
+## Lisans ve güvenlik
+
+MIT lisansı: `LICENSE`. Üçüncü taraf bileşenler (Firebase SDK, yazı tipleri): `THIRD_PARTY_NOTICES.md`. Güvenlik modeli ve sorun bildirme: `SECURITY.md`.

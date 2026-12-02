@@ -1,3 +1,3 @@
 Unbounded (NaN) ve Manrope (Mikhail Sharanda) yazı tipleri SIL Open Font License 1.1 ile dağıtılır.
 Dosyalar Google Fonts'tan alınmış latin ve latin-ext alt kümeleridir (değişken ağırlık).
-https://openfontlicense.org
+Tam metin: OFL.txt (https://openfontlicense.org)

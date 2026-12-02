@@ -1,6 +1,5 @@
-// Mobil uyum ve dayanıklılık denetimi — TUR 2 (uçtan uca).
-// Her test DOĞRU davranışı ister: hata varken test kırmızı olur. "[BULGU]" ile başlayan testler bir hatayı gösterir;
-// "[DOĞRULAMA]" ile başlayanlar önemli bir davranışın çalıştığını kanıtlar.
+// Mobil uyum ve dayanıklılık testleri (2) (uçtan uca).
+// Her test DOĞRU davranışı ister: hata varken test kırmızı olur.
 // Çalıştırma: firebase emulators:exec --project demo-cenga --only auth,firestore,hosting "node --test --test-concurrency=1 tests/e2e/mobil2.test.js"
 // İsteğe bağlı: MOBIL2_EKRAN=/bir/klasor ile ekran görüntüleri kaydedilir.
 //
@@ -204,7 +203,7 @@ function dikdortgen(secici) {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), alt: Math.round(b.bottom), sag: Math.round(b.right), vw: innerWidth, vh: innerHeight };
 }
 
-/** WCAG kontrast denetimi (sayfa içinde çalışır; tur 1'deki ölçümün aynısı). */
+/** WCAG kontrast ölçümü (sayfa içinde çalışır; mobil.test.js içindeki ölçümün aynısı). */
 function kontrast() {
   const coz = (c) => {
     const m = /rgba?\(([^)]+)\)/.exec(c);
@@ -421,18 +420,18 @@ describe('Kapanış fazı (closing) ve yönetici telefonunun ağı', { skip: ATL
     }
   });
 
-  // BULGU: Host "closing" fazında takılırsa (telefon kilitlendi, sayım sırasında ağ koptu, katılımcı listesi gelmedi)
+  // Bu test şunu korur: Host "closing" fazında takılırsa (telefon kilitlendi, sayım sırasında ağ koptu, katılımcı listesi gelmedi)
   // katılımcılar süresiz "Süre doldu. Sonuç hesaplanıyor…" görür. participant.js oylamaEkrani.tik()
   // "yönetici bekleniyor" gecikmesini yalnızca s.phase === 'voting' iken hesaplıyor.
-  test('[BULGU] kapanış fazında yönetici telefonu takılırsa katılımcıya "yönetici bekleniyor" denir', () => {
+  test('kapanış fazında yönetici telefonu takılırsa katılımcıya "yönetici bekleniyor" denir', () => {
     if (g.hata) throw g.hata;
     assert.match(g.kapanisMetni, /yönetici/i, `oylama ekranının altı: ${JSON.stringify(g.kapanisMetni)}`);
   });
 
-  // BULGU (yüksek): host.js sonucYaz() oyları getDocs ile, işlemin (transaction) DIŞINDA sayıyor. Yönetici telefonu
+  // Bu test şunu korur: host.js sonucYaz() oyları getDocs ile, işlemin (transaction) DIŞINDA sayıyor. Yönetici telefonu
   // çevrimdışıyken getDocs hata vermez; önbellekten BOŞ bir liste döner (va=0, vb=0). Ardından runTransaction ağ
   // dönene kadar yeniden dener ve 0–0'ı yazar: eşleşme "beraberlik, kura" ile rastgele biter, hiçbir uyarı çıkmaz.
-  test('[BULGU] yöneticinin bağlantısı sayım anında birkaç saniye kopsa da oylar doğru sayılır (önbellekten 0–0 yazılmaz)', () => {
+  test('yöneticinin bağlantısı sayım anında birkaç saniye kopsa da oylar doğru sayılır (önbellekten 0–0 yazılmaz)', () => {
     if (g.hata) throw g.hata;
     const gercekA = g.oylar.filter((o) => o.choice === 'a').length;
     const gercekB = g.oylar.filter((o) => o.choice === 'b').length;
@@ -443,10 +442,10 @@ describe('Kapanış fazı (closing) ve yönetici telefonunun ağı', { skip: ATL
 
 // ───────── Devam et: tanıtım geri sayımı yenilenmeli ─────────
 
-// BULGU: Yönetici tanıtım (intro) sırasında duraklatıp "Devam et" deyince admin.js phaseAt'i yeniler ("herkes için baştan
+// Bu test şunu korur: Yönetici tanıtım (intro) sırasında duraklatıp "Devam et" deyince admin.js phaseAt'i yeniler ("herkes için baştan
 // gösterilir"), ama katılımcının turEkrani (ve sonucEkrani) ilk anlık görüntüdeki `s`yi kullanmaya devam ediyor.
 // Sonuç: yıldız "1"de donuk kalır ve 3 sn boyunca yanlışlıkla "Yönetici telefonu bekleniyor" yazar.
-test('[BULGU] duraklatılan tanıtım "Devam et" ile sürünce katılımcıda geri sayım baştan başlar, "yönetici bekleniyor" yazmaz', { skip: ATLA, timeout: 90_000 }, async () => {
+test('duraklatılan tanıtım "Devam et" ile sürünce katılımcıda geri sayım baştan başlar, "yönetici bekleniyor" yazmaz', { skip: ATLA, timeout: 90_000 }, async () => {
   await turnuvaHazirla(2);
   const ali = await katil('Ali');
   const y = yonetici.sayfa;
@@ -484,10 +483,10 @@ test('[BULGU] duraklatılan tanıtım "Devam et" ile sürünce katılımcıda ge
 
 // ───────── Bağlantı nabzı ─────────
 
-// BULGU: app.js nabiz() 3 sn içinde yanıt gelmezse şeridi HEMEN gösterir (tek başarısızlık yeter, gecikme yok).
+// Bu test şunu korur: app.js nabiz() 3 sn içinde yanıt gelmezse şeridi HEMEN gösterir (tek başarısızlık yeter, gecikme yok).
 // Kalabalık salon Wi-Fi'sinde ya da zayıf mobil veride gidiş-dönüş 3 sn'yi aşınca Firestore çalışmaya devam ettiği hâlde
 // herkesin ekranında "Bağlantı yok" yazar; insanlar sayfayı yenilemeye başlar.
-test('[BULGU] yavaş ama çalışan ağda (gidiş-dönüş ~3,3 sn) "Bağlantı yok" şeridi çıkmaz', { skip: ATLA, timeout: 90_000 }, async () => {
+test('yavaş ama çalışan ağda (gidiş-dönüş ~3,3 sn) "Bağlantı yok" şeridi çıkmaz', { skip: ATLA, timeout: 90_000 }, async () => {
   await turnuvaHazirla(2);
   const ali = await katil('Ali');
   const cdp = await ali.ctx.newCDPSession(ali.sayfa);
@@ -521,11 +520,11 @@ test('[BULGU] yavaş ama çalışan ağda (gidiş-dönüş ~3,3 sn) "Bağlantı 
 
 // ───────── Fotoğraf hattı ─────────
 
-// BULGU (orta): "Yeniden çek" ile yeni fotoğraf işlenirken (yavaş telefonda 12 MP fotoğraf birkaç saniye) Kaydet
+// Bu test şunu korur: "Yeniden çek" ile yeni fotoğraf işlenirken (yavaş telefonda 12 MP fotoğraf birkaç saniye) Kaydet
 // butonları açık kalıyor ve `hazir` hâlâ ESKİ fotoğrafı tutuyor. Yönetici o arada "Kaydet"e basarsa eski fotoğraf
 // yazılan isimle kaydedilir; yeni fotoğraf ardından boş isimle ekrana gelir ve bir sonraki boyayanın adıyla kaydedilir:
 // eser–boyayan eşleşmesi kayar (kazananın adı yanlış açıklanır).
-test('[BULGU] yeni fotoğraf işlenirken eski fotoğraf kaydedilemez (eser–isim kayması olmaz)', { skip: ATLA, timeout: 60_000 }, async () => {
+test('yeni fotoğraf işlenirken eski fotoğraf kaydedilemez (eser–isim kayması olmaz)', { skip: ATLA, timeout: 60_000 }, async () => {
   const y = await ekleEkraniAc();
   // Yavaş telefon taklidi: işçi dosya adında "yavas" geçen fotoğrafı 4 sn geç işler (işçinin kendi kodu aynen çalışır).
   const yavasIsci = `${ISCI}\n;(() => { const asil = self.onmessage; self.onmessage = async (e) => { if (/yavas/.test((e.data && e.data.dosya && e.data.dosya.name) || '')) await new Promise((r) => setTimeout(r, 4000)); return asil(e); }; })();`;
@@ -561,10 +560,10 @@ test('[BULGU] yeni fotoğraf işlenirken eski fotoğraf kaydedilemez (eser–isi
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU (düşük): "Boyayanın adı" alanı bir <form> içinde değil ve enterkeyhint yok. Klavyedeki "Git/Enter" hiçbir şey
+// Bu test şunu korur: "Boyayanın adı" alanı bir <form> içinde değil ve enterkeyhint yok. Klavyedeki "Git/Enter" hiçbir şey
 // yapmıyor; 320x568'de klavye açıkken Kaydet butonları klavyenin altında kalıyor. 25 eser için her seferinde klavyeyi
 // kapatıp butona uzanmak gerekiyor.
-test('[BULGU] eser eklerken klavyedeki "Git/Enter" eseri kaydeder', { skip: ATLA, timeout: 30_000 }, async () => {
+test('eser eklerken klavyedeki "Git/Enter" eseri kaydeder', { skip: ATLA, timeout: 30_000 }, async () => {
   const y = await ekleEkraniAc();
   await galeriGirdisi(y).setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await renkliFoto(y, '#1fa597') });
   await y.locator('.foto-alan .cerceve img').waitFor({ timeout: 15_000 });
@@ -581,7 +580,7 @@ test('[BULGU] eser eklerken klavyedeki "Git/Enter" eseri kaydeder', { skip: ATLA
   assert.ok(kaydedildi, `Enter ile kaydedilmedi (enterkeyhint=${ipucu})`);
 });
 
-test('[DOĞRULAMA] arka plan işçisi yüklenemezse (404) fotoğraf ana iş parçacığında açılır, EXIF yönü korunur', { skip: ATLA, timeout: 40_000 }, async () => {
+test('arka plan işçisi yüklenemezse (404) fotoğraf ana iş parçacığında açılır, EXIF yönü korunur', { skip: ATLA, timeout: 40_000 }, async () => {
   const y = await ekleEkraniAc();
   await yonetici.ctx.route(ISCI_YOLU, (r) => r.fulfill({ status: 404, contentType: 'text/plain', body: 'yok' }));
   try {
@@ -597,7 +596,7 @@ test('[DOĞRULAMA] arka plan işçisi yüklenemezse (404) fotoğraf ana iş par�
   assert.ok(k.w < k.h && k.sagKirmizi && !k.ustKirmizi, `EXIF 6 dikey ve şerit sağda olmalı: ${JSON.stringify(k)}`);
 });
 
-test('[DOĞRULAMA] çevrimdışı kayıt: kuyruğa alınır, yöneticiye söylenir, bağlantı dönünce tamamlanır', { skip: ATLA, timeout: 60_000 }, async () => {
+test('çevrimdışı kayıt: kuyruğa alınır, yöneticiye söylenir, bağlantı dönünce tamamlanır', { skip: ATLA, timeout: 60_000 }, async () => {
   const y = await ekleEkraniAc();
   await galeriGirdisi(y).setInputFiles({ name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await renkliFoto(y, '#7a3fd0') });
   await y.locator('.foto-alan .cerceve img').waitFor({ timeout: 15_000 });
@@ -624,11 +623,11 @@ async function katilimciYaz(uid, ad, { approved, sira = 0 } = {}) {
   await fsYaz(`participants/${uid}`, v);
 }
 
-// BULGU (orta): Katılımcılar ekranında onay bekleyen satırında "Onayla" (~108 px) ve "Çıkar" (44 px) butonları
+// Bu test şunu korur: Katılımcılar ekranında onay bekleyen satırında "Onayla" (~108 px) ve "Çıkar" (44 px) butonları
 // yer kaplıyor; 320 px'te isme ~46 px kalıyor ("Ayşe…"). "Aynı isim" rozeti (flex: none) daralan alana sığmıyor,
 // ismi tamamen yok ediyor ve "Onayla" butonunun altına taşıyor. Sahte/çift kayıtları ayıklamak için tasarlanan ekran
 // küçük telefonda isimleri okutmuyor.
-test('[BULGU] onay bekleyenler listesi 320/360 px telefonda isimleri okunur gösterir, "Aynı isim" rozeti butona taşmaz', { skip: ATLA, timeout: 60_000 }, async () => {
+test('onay bekleyenler listesi 320/360 px telefonda isimleri okunur gösterir, "Aynı isim" rozeti butona taşmaz', { skip: ATLA, timeout: 60_000 }, async () => {
   await firestoreTemizle();
   await fsYaz('state/current', { status: 'lobby', joinOpen: true, paintingCount: 0, paused: false });
   await katilimciYaz('u-ayse-1', 'Ayşe Yılmaz', { sira: 1 });
@@ -674,10 +673,10 @@ test('[BULGU] onay bekleyenler listesi 320/360 px telefonda isimleri okunur gös
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU (orta-düşük): Katılımcılar ve Eserler ekranı HER anlık görüntüde (her yeni katılımda, her faz değişiminde)
+// Bu test şunu korur: Katılımcılar ve Eserler ekranı HER anlık görüntüde (her yeni katılımda, her faz değişiminde)
 // tüm satırları yeniden kuruyor. İki adımlı "Çıkar?"/"Sil?" onayı ikinci dokunuştan önce sıfırlanıyor: katılım
 // dalgası sürerken yönetici kimseyi çıkaramıyor (iki kez dokunur, buton yine "×" olur). Odak da kayboluyor.
-test('[BULGU] biri katılırken yöneticinin "Çıkar?" / "Sil?" onayı sıfırlanmaz; ikinci dokunuş işlemi yapar', { skip: ATLA, timeout: 60_000 }, async () => {
+test('biri katılırken yöneticinin "Çıkar?" / "Sil?" onayı sıfırlanmaz; ikinci dokunuş işlemi yapar', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
   await katilimciYaz('u-veli', 'Veli', { sira: 1, approved: true });
   const y = yonetici.sayfa;
@@ -708,9 +707,9 @@ test('[BULGU] biri katılırken yöneticinin "Çıkar?" / "Sil?" onayı sıfırl
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU (düşük-orta): Onay bekleyenler en yeni üstte sıralanıyor. Yönetici bir satırdaki "Onayla"ya uzanırken biri
+// Bu test şunu korur: Onay bekleyenler en yeni üstte sıralanıyor. Yönetici bir satırdaki "Onayla"ya uzanırken biri
 // daha katılırsa liste ~60 px aşağı kayıyor ve dokunuş başka birine gidiyor (katılım dalgasında olağan durum).
-test('[BULGU] yeni biri katılınca onay bekleyen satırlar parmağın altından kaymaz', { skip: ATLA, timeout: 40_000 }, async () => {
+test('yeni biri katılınca onay bekleyen satırlar parmağın altından kaymaz', { skip: ATLA, timeout: 40_000 }, async () => {
   await firestoreTemizle();
   await fsYaz('state/current', { status: 'lobby', joinOpen: true, paintingCount: 0, paused: false });
   await katilimciYaz('u-a', 'Aslı', { sira: 1 });
@@ -726,10 +725,10 @@ test('[BULGU] yeni biri katılınca onay bekleyen satırlar parmağın altından
   assert.ok(Math.abs(sonra.y - once.y) < 8, `"Aslı" satırının Onayla butonu ${Math.round(sonra.y - once.y)} px kaydı`);
 });
 
-// BULGU (düşük-orta): Canlı yönetim ekranındaki "Ağaç" ve bitti ekranındaki "Turnuva ağacı" katılımcı ağacını açıyor;
+// Bu test şunu korur: Canlı yönetim ekranındaki "Ağaç" ve bitti ekranındaki "Turnuva ağacı" katılımcı ağacını açıyor;
 // oradaki "Geri" (href "#/") yöneticiyi katılımcı "Adın / Turnuvaya katıl" ekranına (bitince katılımcı kazanan ekranına)
 // götürüyor. Telefonda adres çubuğunu düzenlemeden yönetim ekranına dönülemiyor; yönetici kendi adıyla katılabiliyor.
-test('[BULGU] yönetici ağaçtan "Geri" ile yönetim ekranına döner (canlı ve bitti)', { skip: ATLA, timeout: 60_000 }, async () => {
+test('yönetici ağaçtan "Geri" ile yönetim ekranına döner (canlı ve bitti)', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
   const y = yonetici.sayfa;
   const sorunlar = [];
@@ -758,9 +757,9 @@ test('[BULGU] yönetici ağaçtan "Geri" ile yönetim ekranına döner (canlı v
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU (düşük): "Bu hesap yönetici değil" (UID) ekranında e-posta p.govde içinde kırılmadan basılıyor
+// Bu test şunu korur: "Bu hesap yönetici değil" (UID) ekranında e-posta p.govde içinde kırılmadan basılıyor
 // (overflow-wrap yok); uzun bir e-posta 320 px telefonda sağdan kesiliyor / sayfa yana kayıyor.
-test('[BULGU] UID ekranı uzun e-postayla 320 px telefonda yana taşmaz', { skip: ATLA, timeout: 40_000 }, async () => {
+test('UID ekranı uzun e-postayla 320 px telefonda yana taşmaz', { skip: ATLA, timeout: 40_000 }, async () => {
   const eposta = 'seramik.atolyesi.yonetim@ornekdernegi.org.tr';
   const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${PROJE}/accounts`, {
     method: 'POST',
@@ -794,9 +793,9 @@ test('[BULGU] UID ekranı uzun e-postayla 320 px telefonda yana taşmaz', { skip
   }
 });
 
-// BULGU (düşük): Bağlantı şeridi (position: fixed, z-index 60) yönetici üst çubuğunun ortasını kapatıyor; "Geri"
+// Bu test şunu korur: Bağlantı şeridi (position: fixed, z-index 60) yönetici üst çubuğunun ortasını kapatıyor; "Geri"
 // butonunun ortasına dokunmak şeride gidiyor. Çevrimdışıyken yönetici gezinemiyor gibi hissediyor.
-test('[BULGU] bağlantı şeridi açıkken yöneticinin "Geri" butonu dokunulabilir kalır', { skip: ATLA, timeout: 30_000 }, async () => {
+test('bağlantı şeridi açıkken yöneticinin "Geri" butonu dokunulabilir kalır', { skip: ATLA, timeout: 30_000 }, async () => {
   const y = yonetici.sayfa;
   await y.goto(`${KOK}/?hizli#/yonetim/eserler`);
   const geri = y.getByRole('link', { name: 'Geri' });
@@ -879,9 +878,9 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
     }
   });
 
-  // BULGU (orta-düşük): Yatay telefonda (oylama yatayda destekleniyor, insanlar öyle kalıyor) kazanan ekranında
+  // Bu test şunu korur: Yatay telefonda (oylama yatayda destekleniyor, insanlar öyle kalıyor) kazanan ekranında
   // boyayanın adı — etkinliğin doruk anı — ekranın altında kalıyor; kaydırmadan görünmüyor.
-  test('[BULGU] yatay telefonda kazananın adı kaydırmadan görünür', () => {
+  test('yatay telefonda kazananın adı kaydırmadan görünür', () => {
     if (hata) throw hata;
     const sorun = CIHAZLAR.filter(([, , onay]) => onay)
       .map(([ad]) => [ad, o[ad].kazanan])
@@ -890,9 +889,9 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
     assert.deepEqual(sorun, []);
   });
 
-  // BULGU (düşük): Sonuç ekranı yalnızca dikeyde tek ekrana sığdırılmış (sir.css @media portrait). Yatayda
+  // Bu test şunu korur: Sonuç ekranı yalnızca dikeyde tek ekrana sığdırılmış (sir.css @media portrait). Yatayda
   // "Senin oyun A’ya gitti / Bildin" kartı 4 sn'lik ekranda katın altında kalıyor.
-  test('[BULGU] yatay telefonda sonuç ekranındaki "senin oyun" kartı kaydırmadan görünür', () => {
+  test('yatay telefonda sonuç ekranındaki "senin oyun" kartı kaydırmadan görünür', () => {
     if (hata) throw hata;
     const sorun = CIHAZLAR.filter(([, , onay]) => onay)
       .map(([ad]) => [ad, o[ad].sonuc])
@@ -902,7 +901,7 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
   });
 
   // Yıldızın alt kenarı yatayda biraz kesilse de ortadaki rakam görünür kalıyor (ekran görüntüsüyle doğrulandı).
-  test('[DOĞRULAMA] yatay telefonda tur tanıtımındaki geri sayım rakamı görünür', () => {
+  test('yatay telefonda tur tanıtımındaki geri sayım rakamı görünür', () => {
     if (hata) throw hata;
     const sorun = CIHAZLAR.filter(([, , onay]) => onay)
       .map(([ad]) => [ad, o[ad].tur])
@@ -911,10 +910,10 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
     assert.deepEqual(sorun, []);
   });
 
-  // BULGU (düşük, erişilebilirlik): Oylama ekranında hiç başlık (h1) yok; diğer ekranların hepsinde var. Ekran
+  // Bu test şunu korur: Oylama ekranında hiç başlık (h1) yok; diğer ekranların hepsinde var. Ekran
   // değişince odak <body>'ye düşüyor ve yeni ekran duyurulmuyor; ekran okuyucu kullanıcısı "başlıklar" ile gezinince
   // oylama ekranında hiçbir şey bulamıyor.
-  test('[BULGU] oylama ekranında bir başlık (h1) var', () => {
+  test('oylama ekranında bir başlık (h1) var', () => {
     if (hata) throw hata;
     const sorun = Object.entries(o)
       .filter(([, x]) => !x.oy || x.oy.h1 < 1)
@@ -922,7 +921,7 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
     assert.deepEqual(sorun, []);
   });
 
-  test('[DOĞRULAMA] onay bekleyen katılımcının oylama ekranı 320x568’e sığar, yana taşmaz, kontrastı yeterli', () => {
+  test('onay bekleyen katılımcının oylama ekranı 320x568’e sığar, yana taşmaz, kontrastı yeterli', () => {
     if (hata) throw hata;
     const b = o['320x568-bekleyen'].oy;
     assert.ok(b.sh <= b.vh && b.sw <= b.vw, JSON.stringify(b));
@@ -931,7 +930,7 @@ describe('Yatay telefon, onay bekleyen katılımcı ve ekran başlıkları', { s
 });
 
 // İstemci adı JS uzunluğuyla (UTF-16) sınırlar, kurallar size() ile: Türkçe harfler (ş, ğ, ü, Ö…) çok baytlı.
-test('[DOĞRULAMA] Türkçe karakterli uzun adla (22 harf, 30 bayt) katılınır ve lobide kesilmeden/taşmadan görünür', { skip: ATLA, timeout: 40_000 }, async () => {
+test('Türkçe karakterli uzun adla (22 harf, 30 bayt) katılınır ve lobide kesilmeden/taşmadan görünür', { skip: ATLA, timeout: 40_000 }, async () => {
   await turnuvaHazirla(2);
   const t = await katil('Şükrü Öztürkoğlu Güleç', { genislik: 320, yukseklik: 568 });
   try {
@@ -947,7 +946,7 @@ test('[DOĞRULAMA] Türkçe karakterli uzun adla (22 harf, 30 bayt) katılınır
 // ───────── Uygulama içi tarayıcı taklitleri ─────────
 
 // WhatsApp / Android WebView'da DOM depolama kapalı olabilir (localStorage null, IndexedDB yok), Wake Lock yoktur.
-test('[DOĞRULAMA] depolamasız uygulama içi tarayıcıda (localStorage null, IndexedDB yok) katılım ve oy çalışır', { skip: ATLA, timeout: 60_000 }, async () => {
+test('depolamasız uygulama içi tarayıcıda (localStorage null, IndexedDB yok) katılım ve oy çalışır', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
   const ali = await katil(
     'Depolamasız',
@@ -976,7 +975,7 @@ test('[DOĞRULAMA] depolamasız uygulama içi tarayıcıda (localStorage null, I
 });
 
 // Katılımcı WhatsApp'a geçip döner: sekme dondurulur (Page Lifecycle "frozen"), turnuva bu arada biter.
-test('[DOĞRULAMA] dondurulan sekme (WhatsApp’a geçip dönme) açılınca birkaç saniyede güncel ekrana gelir', { skip: ATLA, timeout: 90_000 }, async () => {
+test('dondurulan sekme (WhatsApp’a geçip dönme) açılınca birkaç saniyede güncel ekrana gelir', { skip: ATLA, timeout: 90_000 }, async () => {
   await turnuvaHazirla(2);
   const ali = await katil('Ali');
   const cdp = await ali.ctx.newCDPSession(ali.sayfa);

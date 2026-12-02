@@ -1,8 +1,8 @@
-// Mantık denetimi: uçtan uca (emülatör + Playwright).
+// Mantık testleri: uçtan uca (emülatör + Playwright).
 // Çalıştırma: firebase emulators:exec --project demo-cenga --only auth,firestore,hosting "node --test --test-concurrency=1 tests/e2e/mantik.test.js"
 //
 // Veri, kuralları atlayan test ortamıyla (rules-unit-testing) doğrudan tohumlanır; uygulama kodu ve
-// firestore.rules gerçek haliyle çalışır. Başarısız olan testler bir hatayı gösterir: test DOĞRU davranışı bekler.
+// firestore.rules gerçek haliyle çalışır.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';

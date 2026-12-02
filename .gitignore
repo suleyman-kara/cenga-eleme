@@ -6,3 +6,4 @@ firestore-debug.log
 ui-debug.log
 test-results/
 .DS_Store
+*.log

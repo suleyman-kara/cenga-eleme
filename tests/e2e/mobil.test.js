@@ -1,4 +1,4 @@
-// Mobil uyum ve dayanıklılık denetimi (uçtan uca).
+// Mobil uyum ve dayanıklılık testleri (uçtan uca).
 // Her test DOĞRU davranışı ister: hata varken test kırmızı olur.
 // Çalıştırma: firebase emulators:exec --project demo-cenga --only auth,firestore,hosting "node --test --test-concurrency=1 tests/e2e/mobil.test.js"
 //
@@ -202,7 +202,7 @@ function olc() {
   };
 }
 
-/** WCAG kontrast denetimi (sayfa içinde çalışır). Yıldız sayaç gibi kardeş katmanlarla boyanan öğeler atlanır. */
+/** WCAG kontrast ölçümü (sayfa içinde çalışır). Yıldız sayaç gibi kardeş katmanlarla boyanan öğeler atlanır. */
 function kontrast() {
   const coz = (c) => {
     const m = /rgba?\(([^)]+)\)/.exec(c);
@@ -423,7 +423,7 @@ describe('Düzen: küçük/büyük telefonlar ve yatay ekran', { skip: ATLA }, (
     assert.deepEqual(sorun, []);
   });
 
-  // BULGU: Yatay tutulan telefonda iki karo üst üste dizilir; eser çerçevesi ~55x73 px kalır,
+  // Bu test şunu korur: Yatay tutulan telefonda iki karo üst üste dizilir; eser çerçevesi ~55x73 px kalır,
   // 84 px'lik sayaç yıldızı iki eserin de üçte birinden fazlasını kapatır.
   test('yatay ekranda eserler değerlendirilebilir boyutta ve sayaç eserleri kapatmıyor', () => {
     const sorun = [];
@@ -437,7 +437,7 @@ describe('Düzen: küçük/büyük telefonlar ve yatay ekran', { skip: ATLA }, (
     assert.deepEqual(sorun, []);
   });
 
-  // BULGU: 320x568 ve 360x640'ta sonuç ekranındaki kişisel kart ("Senin oyun A’ya gitti", "Bildin") ekranın altında kalıyor;
+  // Bu test şunu korur: 320x568 ve 360x640'ta sonuç ekranındaki kişisel kart ("Senin oyun A’ya gitti", "Bildin") ekranın altında kalıyor;
   // ekran yalnızca 4 sn göründüğü için kimse kaydırmıyor.
   test('sonuç ekranında "senin oyun" kartı dikey telefonlarda kaydırmadan görünür', () => {
     const sorun = olcumler
@@ -447,7 +447,7 @@ describe('Düzen: küçük/büyük telefonlar ve yatay ekran', { skip: ATLA }, (
     assert.deepEqual(sorun, []);
   });
 
-  // BULGU: ağaç sekmeleri 40 px, "Yeni katılım" anahtarı 36 px yüksekliğinde.
+  // Bu test şunu korur: ağaç sekmeleri 40 px, "Yeni katılım" anahtarı 36 px yüksekliğinde.
   test('dokunma hedefleri en az 44x44 px', () => {
     const kucuk = new Set();
     for (const o of olcumler) for (const h of o.hedefler) if (h.w < 44 || h.h < 44) kucuk.add(`${o.ekran}: ${h.sinif} "${h.ad}" ${h.w}x${h.h}`);
@@ -469,7 +469,7 @@ describe('Düzen: küçük/büyük telefonlar ve yatay ekran', { skip: ATLA }, (
     assert.deepEqual([...new Set(kontrastSorunlari)], []);
   });
 
-  // BULGU: "Sil" ve "Çıkar" ikon butonlarının erişilebilir adı yok (yalnızca aria-hidden SVG).
+  // Bu test şunu korur: "Sil" ve "Çıkar" ikon butonlarının erişilebilir adı yok (yalnızca aria-hidden SVG).
   test('yönetici listelerindeki ikon butonlarının erişilebilir adı var', () => {
     assert.ok(yonButonlari.length > 0, 'buton bulunamadı');
     assert.deepEqual(yonButonlari.filter((b) => !b.ad), []);
@@ -494,7 +494,7 @@ test('çevrimdışı şeridi: bağlantı kopunca görünür, dönünce kaybolur,
   }
 });
 
-// BULGU (yüksek): Oy, sunucu onaylamadan "Oyun alındı" olarak gösteriliyor (participant.js oyVer → secim hemen atanıyor).
+// Bu test şunu korur: Oy, sunucu onaylamadan "Oyun alındı" olarak gösteriliyor (participant.js oyVer → secim hemen atanıyor).
 // Bağlantı süre bitiminden sonra dönerse oy reddediliyor ama sonuç ekranı yine "Senin oyun A’ya gitti" diyor.
 test('çevrimdışıyken verilen oy sunucu onaylamadan "Oyun alındı" sayılmaz; sayılmayan oy sonuçta sahiplenilmez', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
@@ -525,7 +525,7 @@ test('çevrimdışıyken verilen oy sunucu onaylamadan "Oyun alındı" sayılmaz
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU: Kafe Wi-Fi'si "bağlı" ama internet yokken (navigator.onLine === true) Firestore akışı kopuyor,
+// Bu test şunu korur: Kafe Wi-Fi'si "bağlı" ama internet yokken (navigator.onLine === true) Firestore akışı kopuyor,
 // anlık görüntü fromCache=true geliyor; app.js:180 `fromCache && !navigator.onLine` yüzünden şerit hiç görünmüyor.
 test('Wi-Fi bağlı görünüp Firestore’a ulaşılamadığında da "Bağlantı yok" şeridi görünür', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
@@ -547,7 +547,7 @@ test('Wi-Fi bağlı görünüp Firestore’a ulaşılamadığında da "Bağlant�
   }
 });
 
-// BULGU (yüksek): Oylama ekranı açılırken bağlantı ~1 sn kopunca getDoc reddediliyor, cerceve() "hatali" kalıyor ve
+// Bu test şunu korur: Oylama ekranı açılırken bağlantı ~1 sn kopunca getDoc reddediliyor, cerceve() "hatali" kalıyor ve
 // hiç yeniden denenmiyor. Bağlantı dönse de eşleşme boyunca oy verilemiyor; alt metin "Eserler yükleniyor…" diyor.
 // Senaryo: katılımcı tanıtım sırasında "Ağaç" ekranına bakıp oylama başlayınca geri dönüyor (ön yükleme yok).
 test('kısa bağlantı kesintisinden sonra eser görselleri yeniden yüklenir ve oy verilebilir', { skip: ATLA, timeout: 90_000 }, async () => {
@@ -588,7 +588,7 @@ test('kısa bağlantı kesintisinden sonra eser görselleri yeniden yüklenir ve
   }
 });
 
-// BULGU: Yönetici telefonu kilitlenir/uyursa (host döngüsü durur) katılımcılar süresiz "Süre doldu. Sonuç hesaplanıyor…"
+// Bu test şunu korur: Yönetici telefonu kilitlenir/uyursa (host döngüsü durur) katılımcılar süresiz "Süre doldu. Sonuç hesaplanıyor…"
 // görür; turEkrani/sonucEkrani'ndeki "ara" mesajı yalnızca paused=true iken çıkar.
 test('yönetici telefonu uyursa katılımcılara bekleme sebebi gösterilir', { skip: ATLA, timeout: 60_000 }, async () => {
   await turnuvaHazirla(2);
@@ -687,7 +687,7 @@ test('çift dokunma tek oy sayılır; sayfa yenilenince oy hatırlanır; geç ka
   }
 });
 
-// BULGU (düşük): Kişinin kendi oyu yalnızca localStorage'da tutuluyor (store.js oyum/oyYaz). Depolama yoksa
+// Bu test şunu korur: Kişinin kendi oyu yalnızca localStorage'da tutuluyor (store.js oyum/oyYaz). Depolama yoksa
 // (gizli sekme, bazı uygulama içi tarayıcılar, temizlenmiş veri) yenilemeden sonra ekran oy verilmemiş gibi davranıyor
 // ve sonuç ekranı "Bu eşleşmede oy vermedin." diyor; oysa kurallar kişinin kendi oy belgesini okumasına izin veriyor.
 test('yerel kayıt olmasa da kişinin kendi oyu sunucudan hatırlanır', { skip: ATLA, timeout: 60_000 }, async () => {
@@ -716,7 +716,7 @@ test('yerel kayıt olmasa da kişinin kendi oyu sunucudan hatırlanır', { skip:
   assert.deepEqual(sorunlar, []);
 });
 
-// BULGU (düşük-orta): Aynı tur içindeki bir sonraki eşleşmenin görselleri oylama sırasında değil, yalnızca 4 sn'lik
+// Bu test şunu korur: Aynı tur içindeki bir sonraki eşleşmenin görselleri oylama sırasında değil, yalnızca 4 sn'lik
 // sonuç ekranında indiriliyor. participant.js:322 oylama sırasında sonrakiniOnYukle(s) çağırıyor ama siradaki()
 // o anda henüz kazananı olmayan MEVCUT eşleşmeyi döndürüyor; yani çağrı boşa gidiyor.
 test('oylama sırasında bir sonraki eşleşmenin görselleri önceden indirilir', { skip: ATLA, timeout: 60_000 }, async () => {
@@ -749,7 +749,7 @@ test('oylama sırasında bir sonraki eşleşmenin görselleri önceden indirilir
 
 // ───────── Yükleme ve kaynaklar ─────────
 
-// BULGU (orta): Google Fonts CSS'i <head>'de engelleyici <link>. Yanıt gelmezse (kafe Wi-Fi'si, filtreli ağ)
+// Bu test şunu korur: Google Fonts CSS'i <head>'de engelleyici <link>. Yanıt gelmezse (kafe Wi-Fi'si, filtreli ağ)
 // sayfa hiç çizilmiyor ve modül betikleri de (app.js, yedek.js) stil sayfası beklendiği için çalışmıyor.
 test('Google Fonts yanıt vermezse katılım ekranı yine de birkaç saniyede açılır', { skip: ATLA, timeout: 30_000 }, async () => {
   await turnuvaHazirla(2);
@@ -870,7 +870,7 @@ test('kamera yolu: EXIF yönü, PNG/WebP ve çift dokunuşla kaydet tek eser ür
   for (const k of kayitlar.slice(1)) assert.ok(k.ustKirmizi && k.w === 640 && k.h === 800, `${k.ad}: ${JSON.stringify(k)}`);
 });
 
-// BULGU (düşük-orta): HEIC (Samsung "yüksek verimli fotoğraf", iCloud'dan inen dosyalar) Chrome'da çözülemiyor;
+// Bu test şunu korur: HEIC (Samsung "yüksek verimli fotoğraf", iCloud'dan inen dosyalar) Chrome'da çözülemiyor;
 // images.js tarayıcının İngilizce hata metnini olduğu gibi gösteriyor ("The source image cannot be decoded.").
 test('çözülemeyen fotoğrafta (HEIC) yöneticiye Türkçe ve yol gösteren bir mesaj çıkar', { skip: ATLA, timeout: 30_000 }, async () => {
   const y = await ekleEkraniAc();
@@ -882,7 +882,7 @@ test('çözülemeyen fotoğrafta (HEIC) yöneticiye Türkçe ve yol gösteren bi
   assert.match(mesaj, /fotoğraf|görsel|HEIC|biçim/i, `mesaj: ${mesaj}`);
 });
 
-// BULGU (düşük-orta): 12 MP fotoğraf (4032x3024) ana iş parçacığında küçültülüyor: tam boy bitmapten iki kez yüksek
+// Bu test şunu korur: 12 MP fotoğraf (4032x3024) ana iş parçacığında küçültülüyor: tam boy bitmapten iki kez yüksek
 // kaliteli drawImage + eşzamanlı toDataURL döngüsü. 4x CPU yavaşlatmada ~3.3 sn tek uzun görev; ekran donuyor ve
 // "Döndür" her dokunuşta aynısını tekrarlıyor. Eşik makineye bağlıdır.
 test('büyük kamera fotoğrafı işlenirken arayüz 1 sn’den uzun donmaz (4x CPU yavaşlatma)', { skip: ATLA, timeout: 60_000 }, async () => {
@@ -915,7 +915,7 @@ test('büyük kamera fotoğrafı işlenirken arayüz 1 sn’den uzun donmaz (4x 
   }
 });
 
-// BULGU (düşük): wake.js al() bekleyen bir istek varken ikinci isteği engellemiyor ve istek dönünce `istek` bayrağını
+// Bu test şunu korur: wake.js al() bekleyen bir istek varken ikinci isteği engellemiyor ve istek dönünce `istek` bayrağını
 // yeniden kontrol etmiyor. Ardışık iki çizimde iki kilit alınıyor, kapatınca yalnız biri bırakılıyor;
 // turnuva bitince ekran açık kalıp pil tüketiyor.
 test('ekran uyanık kilidi (Wake Lock) sızmaz: hızlı ardışık çizimler tek kilit alır, kapatınca hepsi bırakılır', { skip: ATLA, timeout: 30_000 }, async () => {

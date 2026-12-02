@@ -16,6 +16,7 @@ import {
   signOut,
 } from './firebase.js';
 import { sunucuSimdi, ms } from './clock.js';
+import { ayarlar } from './ayarlar.js';
 import { h, ikon, yildiz, cerceve, bildir, basHarf, onceMetni, yuzde, adTemizle } from './ui.js';
 import { dosyaOku, hazirla } from './images.js';
 import { kucukResimler, tumKucukResimler, kucukEkle, kucukSil, eserGorseli } from './store.js';
@@ -164,7 +165,7 @@ function ustCubuk({ geri, baslik, sag }) {
   return h(
     'header',
     { class: 'yon-ust' },
-    geri ? h('a', { class: 'btn-ikon', href: geri, 'aria-label': 'Geri' }, ikon('geri', 22, 2.2)) : h('span', { class: 'marka' }, 'CENGA'),
+    geri ? h('a', { class: 'btn-ikon', href: geri, 'aria-label': 'Geri' }, ikon('geri', 22, 2.2)) : h('span', { class: 'marka' }, ayarlar.markaKisa),
     h('span', { class: 'baslik-metin' }, geri ? baslik : ''),
     sag || null,
   );
@@ -358,10 +359,10 @@ export function panelEkrani(kok, c) {
     }
   }
   async function paylas() {
-    const metin = 'CENGA Seramik Boyama Turnuvası: oylamaya katıl';
+    const metin = `${ayarlar.paylasimAdi}: oylamaya katıl`;
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'CENGA Seramik Boyama Turnuvası', text: metin, url: link });
+        await navigator.share({ title: ayarlar.paylasimAdi, text: metin, url: link });
         return;
       } catch (e) {
         if (e?.name === 'AbortError') return;
