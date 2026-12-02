@@ -20,6 +20,7 @@ import { h, ikon, yildiz, cerceve, bildir, basHarf, onceMetni, yuzde, adTemizle 
 import { dosyaOku, hazirla } from './images.js';
 import { kucukResimler, tumKucukResimler, kucukEkle, kucukSil, eserGorseli } from './store.js';
 import { agacKur, baslangicDurumu, tahminiSure, turIciSira, siradaki, kazananEser, VARSAYILAN_SURELER, EN_AZ_ESER } from './bracket.js';
+import { ciktiZipHazirla } from './cikti.js';
 import { hostHatasi, hostDinle, toplamOy } from './host.js';
 
 const durumRef = () => doc(db, 'state', 'current');
@@ -1200,6 +1201,33 @@ export function bittiEkrani(kok, c, eylem) {
     }
   });
 
+  const indirYazi = h('span', null, 'Sonuçları indir (ZIP)');
+  const indir = h('button', { class: 'btn btn-ikincil', type: 'button' }, ikon('indir', 20), indirYazi);
+  indir.addEventListener('click', async () => {
+    indir.disabled = true;
+    let url = null;
+    try {
+      const blob = await ciktiZipHazirla(s, yon.sanatcilar || [], (n, t) => {
+        indirYazi.textContent = `Fotoğraflar hazırlanıyor ${n}/${t}`;
+      });
+      url = URL.createObjectURL(blob);
+      const d = new Date();
+      const gun = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const a = h('a', { href: url, download: `cenga-turnuva-${gun}.zip`, style: { display: 'none' } });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      bildir('Sonuçlar indirildi.');
+    } catch (e) {
+      console.warn('Çıktı hazırlanamadı', e);
+      bildir('Sonuçlar indirilemedi. Bağlantını kontrol edip tekrar dene.');
+    } finally {
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      indirYazi.textContent = 'Sonuçları indir (ZIP)';
+      indir.disabled = false;
+    }
+  });
+
   function ciz() {
     const adlar = new Map((yon.sanatcilar || []).map((e) => [e.id, e.ad]));
     const ad = (pid) => adlar.get(pid) || '—';
@@ -1225,7 +1253,7 @@ export function bittiEkrani(kok, c, eylem) {
     ),
     ozet,
     h('a', { class: 'btn btn-ikincil', href: '#/agac' }, ikon('agac', 20), 'Turnuva ağacı'),
-    h('div', { class: 'yigin itele' }, sifirla, h('p', { class: 'kucuk soluk ortada' }, 'Eserler ve katılımcılar kalır; ağaç ve sonuçlar sıfırlanır.')),
+    h('div', { class: 'yigin itele' }, indir, h('p', { class: 'kucuk soluk ortada' }, 'Fotoğraflar, ağaç ve oy sonuçları. Sıfırlamadan önce indir.'), sifirla, h('p', { class: 'kucuk soluk ortada' }, 'Eserler ve katılımcılar kalır; ağaç ve sonuçlar sıfırlanır.')),
   );
   ciz();
   return {

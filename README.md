@@ -75,7 +75,11 @@ Bu komut Hosting'i, Firestore kurallarını ve indeksleri birlikte yükler. Adre
    - Ekran kararmasın diye uygulama Wake Lock ister.
    - Telefon kilitlenirse turnuva bekler, ekran açılınca kaldığı yerden devam eder.
 6. **Duraklat** o anki eşleşmeyi bitirir ve sonra bekler; **Devam et** ile sürer. Acil durumda canlı ekranın altındaki **Turnuvayı iptal et** turnuvayı lobiye döndürür.
-7. Bitince kazanan herkesin ekranında açıklanır. Yeni bir tur oynatmak için **Yeni turnuva için sıfırla** (eserler ve katılımcılar kalır).
+7. Bitince kazanan herkesin ekranında açıklanır.
+8. Bitince **Sonuçları indir (ZIP)**: tüm fotoğraflar (boyayan adıyla), yazdırılabilir rapor (rapor.html), CSV ve JSON. Sıfırlamadan önce indir.
+9. Yeni bir tur oynatmak için **Yeni turnuva için sıfırla** (eserler ve katılımcılar kalır).
+
+`npm run deploy` mevcut verilere (eserler, durum, oylar) dokunmaz; bitmiş bir turnuvanın sonuçları yeni sürümle de indirilebilir.
 
 Süreler: oylama 10 sn, sonuç ekranı 4 sn, tur tanıtımı 3 sn. 24 eser ≈ 7 dk, 30 eser ≈ 8–8,5 dk sürer.
 
